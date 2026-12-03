@@ -13,7 +13,7 @@ import { analyzeFile, analyzeBuffer, sliceBuffer, songFromFrames, rescale, shift
 import { extractAudio, parseTime, fmtTime } from "../audiox.js";
 import { scanPmv } from "../pmvscan.js";
 import { analyzeAsync, analyzeTiles, spotScore, matchDist, isCut, motion } from "../pmvsmart.js";
-import { tagPicker } from "./tagpicker.js";
+import { tagPicker, tagsCache } from "./tagpicker.js";
 import { folderPicker, folderRegions } from "./folderpick.js";
 import { perfPicker, hasPerformers } from "./perfpicker.js";
 import { LAYOUTS, slotsFor, aspectOfGroup, Compositor } from "../pmvfx.js";
@@ -58,6 +58,9 @@ const DEFAULTS = {
   perfMode: "all",
   tpMode: "all", // tags and performers: both must match | either is enough
   equal: "off", // several performers or tags: by number of clips | "perfs" / "tags" take turns, however many clips they have
+  levels: false, // … not in equal turns: each one has a level, and every level its share of the clips
+  levelOf: {}, // "p<id>" / "t<id>" / "other" → 0 often | 1 sometimes (missing) | 2 rarely
+  lvOften: 50, lvSome: 35, lvRare: 15, // the shares of the three levels
   minRating: "0", // rating100: 0 = any
   minLen: "0", // scenes at least … seconds
   maxRes: "any", // any | 720 | 1080 | 1440 – lower runs smoother
@@ -429,6 +432,16 @@ export function render(main) {
             <div data-equalwrap hidden>
               <span class="kb-lab-t">How often each one comes</span>
               <div class="kb-seg kb-pmvg-small" data-seg="equal"><button type="button" data-v="off" title="Random order – whoever has more clips comes more often">By number of clips</button><button type="button" data-v="perfs" title="The picked performers take turns, even one with only a few clips (they repeat)">Performers equally</button><button type="button" data-v="tags" title="The picked tags take turns, even one with only a few clips (they repeat)">Tags equally</button></div>
+              <div data-lvwrap hidden>
+                ${sw("levels", "Often, sometimes, rarely", "Not in equal turns: give each one a level, and say how many of the clips each level gets. Inside a level they take turns.")}
+                <div class="kb-pmvg-levels" data-lvbox hidden>
+                  <div class="kb-pmvg-lvlist" data-lvlist></div>
+                  <span class="kb-lab-t">Share of the clips</span>
+                <label class="kb-pmvg-range"><span>${icon("sliders")}Often</span><input type="range" min="0" max="100" step="5" data-r="lvOften" aria-label="Share of the clips: often"><output data-ro="lvOften"></output></label>
+                <label class="kb-pmvg-range"><span>${icon("sliders")}Sometimes</span><input type="range" min="0" max="100" step="5" data-r="lvSome" aria-label="Share of the clips: sometimes"><output data-ro="lvSome"></output></label>
+                <label class="kb-pmvg-range"><span>${icon("sliders")}Rarely</span><input type="range" min="0" max="100" step="5" data-r="lvRare" aria-label="Share of the clips: rarely"><output data-ro="lvRare"></output></label>
+                </div>
+              </div>
             </div>
             ${sw("fav", "Favorites only", "")}
           </div>
@@ -786,6 +799,35 @@ export function render(main) {
 
   // ---------- Show settings ----------
 
+  // The level of each performer / tag (with "either is enough": the other side has one, too)
+  const lvNames = new Map(); // "p<id>" / "t<id>" → name
+  let lvAsked = new Set();
+  let lvShown = "";
+  function paintLevels(eq) {
+    const ids = eq === "perfs" ? S.perfs : stageTags(S);
+    const keys = ids.map((id) => (eq === "perfs" ? "p" : "t") + id);
+    if (eitherOf(S)) keys.push("other");
+    const label = (k) => (k === "other" ? (eq === "perfs" ? "The tags together" : "The performers together") : lvNames.get(k) || "#" + k.slice(1));
+    const html = keys
+      .map((k) => `<div class="kb-pmvg-lvrow"><span>${esc(label(k))}</span><div class="kb-seg kb-pmvg-small" data-lvkey="${esc(k)}">${["Often", "Sometimes", "Rarely"]
+        .map((n, i) => `<button type="button" data-lv="${i}"${levelOf(S, k) === i ? ' class="is-on"' : ""}>${n}</button>`)
+        .join("")}</div></div>`)
+      .join("");
+    if (html !== lvShown) $("[data-lvlist]").innerHTML = lvShown = html;
+    const missing = keys.filter((k) => k !== "other" && !lvNames.has(k) && !lvAsked.has(k));
+    if (!missing.length) return;
+    missing.forEach((k) => lvAsked.add(k));
+    Promise.all(missing.map(async (k) => {
+      if (k[0] === "t") {
+        const tg = (await tagsCache()).find((x) => x.id === k.slice(1));
+        if (tg) lvNames.set(k, tg.name);
+      } else {
+        const d = await gql(`query($id: ID!) { findPerformer(id: $id) { id name } }`, { id: k.slice(1) });
+        if (d.findPerformer) lvNames.set(k, d.findPerformer.name);
+      }
+    }).map((pr) => pr.catch(() => {}))).then(() => main.isConnected && paintSegs());
+  }
+
   function paintSegs() {
     main.querySelectorAll("[data-seg]").forEach((seg) => {
       seg.querySelectorAll("[data-v]").forEach((b) => b.classList.toggle("is-on", String(S[seg.dataset.seg]) === b.dataset.v));
@@ -812,6 +854,9 @@ export function render(main) {
     // (a choice that can't apply right now shows as "By number of clips")
     const eq = (S.equal === "perfs" && S.perfs.length > 1) || (S.equal === "tags" && nTags > 1) ? S.equal : "off";
     main.querySelectorAll("[data-seg=equal] [data-v]").forEach((b) => b.classList.toggle("is-on", b.dataset.v === eq));
+    $("[data-lvwrap]").hidden = eq === "off";
+    $("[data-lvbox]").hidden = eq === "off" || !S.levels;
+    if (eq !== "off" && S.levels) paintLevels(eq);
     $("[data-markerwrap]").hidden = S.source !== "marker";
     // (markers start at their marker and images have no timeline – "Follow the scenes' timeline" would do nothing)
     $("[data-seqwrap]").style.display = S.source === "marker" || S.source === "image" ? "none" : "";
@@ -888,7 +933,7 @@ export function render(main) {
     const plName = S.clipFrom === "playlist" ? (pls.find((p) => p.id === S.clipList) || {}).name : null;
     const fromName = { versus: "Your Versus top scenes", watched: "Your most watched scenes" }[S.clipFrom];
     $("[data-sum]").innerHTML = [
-      `<li><b>Clips</b>${S.rgPct >= 100 ? "RedGifs only" : fromName ? fromName : plName ? `Playlist “${esc(plName)}”` : `${esc(src)} ${esc(where)}${S.stagesOn ? ` · ${S.stages.length} tag stages` : S.tags.length ? ` · ${S.tags.length} Tags${S.tags.length > 1 && S.tagMode === "any" ? " (any)" : ""}` : ""}${S.mainTags.length ? ` · ${S.mainTags.length} main ${S.mainTags.length === 1 ? "tag" : "tags"}` : ""}${S.perfs.length ? ` · ${S.perfs.length} ${S.perfs.length === 1 ? "performer" : "performers"}` : ""}${S.tpMode === "any" && tagCount(S) && S.perfs.length ? " · tags or performers" : ""}${S.equal === "perfs" && S.perfs.length > 1 ? " · performers equally" : S.equal === "tags" && tagCount(S) > 1 ? " · tags equally" : ""}${S.fav ? " · favorites only" : ""}${+S.minRating ? ` · ★${S.minRating / 20}+` : ""}${+S.minLen ? ` · ≥ ${S.minLen / 60} min` : ""}${S.maxRes !== "any" ? ` · ≤ ${S.maxRes}p` : ""}`}${S.rgPct > 0 && S.rgPct < 100 ? ` · RedGifs ${S.rgPct} %` : ""}${S.rgPct > 0 ? ` (${esc(S.rgPicks.length ? S.rgPicks.map(rg.pickLabel).join(", ") : "trending")})` : ""}</li>`,
+      `<li><b>Clips</b>${S.rgPct >= 100 ? "RedGifs only" : fromName ? fromName : plName ? `Playlist “${esc(plName)}”` : `${esc(src)} ${esc(where)}${S.stagesOn ? ` · ${S.stages.length} tag stages` : S.tags.length ? ` · ${S.tags.length} Tags${S.tags.length > 1 && S.tagMode === "any" ? " (any)" : ""}` : ""}${S.mainTags.length ? ` · ${S.mainTags.length} main ${S.mainTags.length === 1 ? "tag" : "tags"}` : ""}${S.perfs.length ? ` · ${S.perfs.length} ${S.perfs.length === 1 ? "performer" : "performers"}` : ""}${S.tpMode === "any" && tagCount(S) && S.perfs.length ? " · tags or performers" : ""}${S.equal === "perfs" && S.perfs.length > 1 ? (S.levels ? " · performers by level" : " · performers equally") : S.equal === "tags" && tagCount(S) > 1 ? (S.levels ? " · tags by level" : " · tags equally") : ""}${S.fav ? " · favorites only" : ""}${+S.minRating ? ` · ★${S.minRating / 20}+` : ""}${+S.minLen ? ` · ≥ ${S.minLen / 60} min` : ""}${S.maxRes !== "any" ? ` · ≤ ${S.maxRes}p` : ""}`}${S.rgPct > 0 && S.rgPct < 100 ? ` · RedGifs ${S.rgPct} %` : ""}${S.rgPct > 0 ? ` (${esc(S.rgPicks.length ? S.rgPicks.map(rg.pickLabel).join(", ") : "trending")})` : ""}</li>`,
       `<li><b>Selection</b>${clipOpts.length ? esc(clipOpts.join(", ")) : "random"}</li>`,
       `<li><b>Cutting</b>${esc(tabSum.cut)}</li>`,
       `<li><b>Effects</b>${fxOn} on${S.look !== "none" ? " · look " + esc(look) : ""}</li>`,
@@ -910,6 +955,12 @@ export function render(main) {
   }
   paintTip();
   main.addEventListener("click", (e) => {
+    const lv = e.target.closest("[data-lvkey] [data-lv]");
+    if (lv) {
+      S.levelOf = Object.assign({}, S.levelOf, { [lv.closest("[data-lvkey]").dataset.lvkey]: Number(lv.dataset.lv) });
+      save();
+      paintSegs();
+    }
     const b = e.target.closest("[data-seg] [data-v]");
     if (b) {
       const key = b.closest("[data-seg]").dataset.seg;
@@ -999,6 +1050,7 @@ export function render(main) {
     paintSegs();
     if (c.dataset.t === "fx.text" && S.fx.text) $("[data-words]").focus();
     if (c.dataset.t === "fav" || c.dataset.t === "markerSub") updateCount();
+    if (c.dataset.t === "levels") paintSummary();
     if (c.dataset.t === "stagesOn" || c.dataset.t === "stageFinSep" || c.dataset.t === "stageDropsOff" || c.dataset.t === "stageFinOff") {
       paintStages();
       updateCount();
@@ -2901,6 +2953,26 @@ async function clipSpec(S) {
 
 // How many tags are picked (with tag stages: in the stage with the most)
 const tagCount = (S) => (S.stagesOn ? Math.max(0, ...[...(S.stages || []), S.stageFin || {}].map((st) => (st.tags || []).length)) : S.tags.length);
+// every tag that is picked (with tag stages: in any of them)
+const stageTags = (S) => (S.stagesOn ? [...new Set([...(S.stages || []), S.stageFin || {}].flatMap((st) => st.tags || []))] : S.tags);
+// "Often, sometimes, rarely": 0 | 1 | 2 for a list of clipParts (grp)
+const levelOf = (S, grp) => {
+  const v = (S.levelOf || {})[grp];
+  return v === 0 || v === 2 ? v : 1;
+};
+// Which level is next: every level collects its share and the one that is owed most comes – so the shares come out
+// exactly, spread evenly. Levels without anyone (or nothing of the wanted shape) are left out. owed: [n, n, n], kept
+export function nextLevel(owed, S, groups) {
+  const have = [...new Set(groups.map((g) => levelOf(S, g)))].sort();
+  const share = [S.lvOften, S.lvSome, S.lvRare];
+  let w = have.map((l) => Math.max(0, Number(share[l]) || 0));
+  if (!w.some(Boolean)) w = have.map(() => 1); // (every share at 0: equal)
+  const total = w.reduce((a, b) => a + b, 0);
+  have.forEach((l, i) => (owed[l] += w[i]));
+  const best = have.reduce((a, l) => (owed[l] > owed[a] ? l : a), have[0]);
+  owed[best] -= total;
+  return best;
+}
 // "Either is enough": a clip with the tags, or of the performers
 const eitherOf = (S) => S.tpMode === "any" && S.clipFrom === "filter" && S.tags.length > 0 && !!(S.perfs && S.perfs.length);
 const eitherParts = (S) => [Object.assign({}, S, { tpMode: "all", perfs: [] }), Object.assign({}, S, { tpMode: "all", tags: [] })];
@@ -3819,12 +3891,20 @@ class Generator {
     const ok = (x) => !(this.badKeys && this.badKeys.has(x.key)) && (!want || (x.w && x.h && (want === "portrait" ? x.h > x.w : x.w >= x.h)));
     const pool = P.sources.filter(ok);
     if (!pool.length) return null;
-    P.round = P.round || new Set();
     P.handed = P.handed || new Map();
-    let open = [...new Set(pool.map((x) => x.grp))].filter((g) => !P.round.has(g));
+    let groups = [...new Set(pool.map((x) => x.grp))];
+    let level = "";
+    if (this.S.levels) {
+      // first the level (its share of the clips), then the turns inside it
+      level = nextLevel((P.owed = P.owed || [0, 0, 0]), this.S, groups);
+      groups = groups.filter((g) => levelOf(this.S, g) === level);
+    }
+    P.rounds = P.rounds || {};
+    const round = (P.rounds[level] = P.rounds[level] || new Set());
+    let open = groups.filter((g) => !round.has(g));
     if (!open.length) {
-      P.round.clear();
-      open = [...new Set(pool.map((x) => x.grp))];
+      round.clear();
+      open = groups;
     }
     const grp = open[Math.floor(Math.random() * open.length)];
     let best = null;
@@ -3834,7 +3914,7 @@ class Generator {
       const sc = (this.isRecent(x) ? 1e6 + this.copies(x.key) * 1e4 + this.recent.map((m) => m.key).lastIndexOf(x.key) * 10 : 0) + (P.handed.get(x.key) || 0);
       if (sc < low) [low, best] = [sc, x];
     }
-    P.round.add(grp);
+    round.add(grp);
     P.handed.set(best.key, (P.handed.get(best.key) || 0) + 1);
     P.srcIdx++; // (a page's worth handed out → the lists move on)
     return best;

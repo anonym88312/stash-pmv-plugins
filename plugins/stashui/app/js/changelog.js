@@ -7,6 +7,13 @@
 
 export const CHANGES = [
   {
+    v: "3.150.1",
+    date: "2026-12-03",
+    items: [
+      ["pmv", "Performers / tags equally has a new switch “Often, sometimes, rarely”: give each one a level and say how many of the clips each level gets (50 / 35 / 15 % to begin with) – inside a level they still take turns.", "“演员均等 / 标签均等”新增开关“经常、有时、很少”：给每个设一个级别，并设定每个级别占多少片段（默认 50 / 35 / 15 %）—— 同一级别内仍然轮流出现。"],
+    ],
+  },
+  {
     v: "3.150.0",
     date: "2026-12-03",
     items: [

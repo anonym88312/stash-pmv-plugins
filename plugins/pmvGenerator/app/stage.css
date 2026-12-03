@@ -667,6 +667,13 @@ html.kb-glass .kb-pmvg-stage-row { border-color: var(--glass-edge); border-radiu
 .kb-pmvg-presets .kb-pmvg-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .kb-pmvg-presets select { flex: 1; min-width: 0; }
 .kb-pmvg-small button { padding-inline: 10px; font-size: 12.5px; }
+/* often / sometimes / rarely: one row per performer or tag */
+.kb-pmvg-levels { display: grid; gap: 8px; margin-top: 8px; }
+.kb-pmvg-levels[hidden] { display: none; }
+.kb-pmvg-lvlist { display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.kb-pmvg-lvrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.kb-pmvg-lvrow > span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+html.kb-glass .kb-pmvg-lvrow { border-bottom-color: var(--glass-edge); }
 .kb-pmvg-rec { padding: 2px 6px; border-radius: 3px; color: var(--paper); font-weight: 700; background: #d8243f; animation: kb-pmv-pulse 1.4s ease-in-out infinite; }
 .kb-pmvg-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(251, 239, 244, .12); }
 .kb-pmvg-bar i { display: block; height: 100%; width: 0; background: var(--pink); }
