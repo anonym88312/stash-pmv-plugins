@@ -4,7 +4,7 @@
 
 import { esc, icon, fmtNum, store, seed, errorToast, folderMode, openDrawer, confirmDialog } from "../ui.js";
 import { t } from "../i18n.js";
-import { gql, stats, findItems, findPerformers, loadFolders } from "../api.js";
+import { stats, findItems, findPerformers, loadFolders } from "../api.js";
 import { toPiece, Hang } from "../pieces.js";
 import { app, go } from "../main.js";
 import { roomsHtml, fillRoomCovers, fillRoomCounts } from "./folder.js";
@@ -15,6 +15,7 @@ import { performerCard, toggleCardFav } from "./performers.js";
 import { mountRailEditor } from "./homerail.js";
 import { track, forget, closeBar, resumeHidden } from "../bulkbar.js";
 import { mountSlots, extensionsReady } from "../ext.js";
+import { topTags, tagsFilter, forYouParts, tagLinks } from "./foryou.js";
 
 function greeting() {
   const h = new Date().getHours();
@@ -113,25 +114,10 @@ const loadLayout = () => {
   return l;
 };
 
-// The tags you watched most in the last 7 days (plays in that time; the favorite tag doesn't count)
-async function topTagsOfWeek() {
-  const since = Date.now() - 7 * 864e5;
-  const d = await gql(`query($f: FindFilterType, $s: SceneFilterType) { findScenes(filter: $f, scene_filter: $s) { scenes { play_history tags { id name } } } }`, {
-    f: { per_page: -1 },
-    s: { last_played_at: { value: new Date(since).toISOString(), modifier: "GREATER_THAN" } },
-  }, { heavy: true });
-  const m = new Map();
-  for (const sc of d.findScenes.scenes) {
-    const n = (sc.play_history || []).filter((x) => Date.parse(x) >= since).length || 1;
-    for (const tg of sc.tags || []) {
-      if (tg.id === app.favId) continue;
-      const e = m.get(tg.id) || { tag: tg, n: 0 };
-      e.n += n;
-      m.set(tg.id, e);
-    }
-  }
-  return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 3).map((e) => e.tag);
-}
+// the tags you watched most this week – topTags(7, 3) of the For you page (views/foryou.js);
+// the section's tags and order are kept here too: drawn from the five-minute cache, the section still shows its
+// "because you watched" line, and its See all link opens the page with the same tags in the same order
+let fyLast = null; // { tags, seed }
 const saveLayout = (l) => store.set("homeLayout", l);
 const titleOf = (s) => (s.custom ? s.custom.title || t("My section") : t(BUILTIN[s.id].title));
 
@@ -234,7 +220,7 @@ export async function render(main) {
       .map((s) => {
         const links =
           s.id === "resume" ? `<a href="#/history">${t("History")}</a>`
-          : s.id === "foryou" ? `<span class="kb-home-why" data-why></span>`
+          : s.id === "foryou" ? `<a href="#/foryou" data-fyall>${t("See more")}</a><span class="kb-home-why" data-why></span>` // (the For you page; a link like History, right by the title)
           : s.id === "rewatch" ? `<a href="#/scenes?rating=4&sort=last_played_at&dir=ASC">${t("All")}</a>`
           : s.id === "fav" ? `<a href="#/scenes?fav=1">${t("All scenes")}</a> <a href="#/images?fav=1">${t("All images")}</a>`
           : s.id === "new" ? `<a href="#/scenes">${t("Scenes")}</a> <a href="#/images">${t("Images")}</a>`
@@ -254,6 +240,9 @@ export async function render(main) {
       if (s.custom && s.custom.kind === "performer") return paintPerformers(sec, el, s.custom);
       hangs.push(wall(el, fetcherFor(s), undefined, s.id));
     });
+    // For you drawn from the cache – its line and See all link as they were
+    const fyHit = homeCache.get("foryou");
+    if (fyHit && Date.now() - fyHit.at < HOME_TTL) paintForYou();
     // Sections of extension plugins (slot home.section), behind the others; each one is filled when it is scrolled to
     const xbox = document.createElement("div");
     xbox.className = "kb-xhome";
@@ -273,16 +262,18 @@ export async function render(main) {
       };
     if (s.id === "foryou")
       return async () => {
-        const tags = await topTagsOfWeek();
+        const tags = await topTags(7, 3);
         if (!tags.length) return [];
-        const why = box.querySelector('[data-home="foryou"] [data-why]');
-        if (why) why.innerHTML = `${esc(t("because you watched"))} ${tags.map((tg) => `<a href="#/scenes?tags=${esc(tg.id)}&played=no">${esc(tg.name)}</a>`).join(", ")}`;
-        const f = { tags: { value: tags.map((tg) => tg.id), modifier: "INCLUDES", depth: 0 } };
-        const fresh = await findItems("scene", { per_page: 12, sort: seed() }, Object.assign({ play_count: { value: 0, modifier: "EQUALS" } }, f));
+        const order = seed(); // (one order for both parts, so See all goes on in it)
+        fyLast = { tags, seed: order };
+        paintForYou();
+        const f = tagsFilter(tags.map((tg) => tg.id), false);
+        const [never, notLately] = forYouParts();
+        const fresh = await findItems("scene", { per_page: 12, sort: order }, Object.assign({}, never, f));
         let list = pieces("scene", fresh);
         if (list.length < 6) {
           // few unwatched ones left: also those not seen for two weeks
-          const old = await findItems("scene", { per_page: 12 - list.length, sort: seed() }, Object.assign({ last_played_at: { value: new Date(Date.now() - 14 * 864e5).toISOString(), modifier: "LESS_THAN" } }, f));
+          const old = await findItems("scene", { per_page: 12 - list.length, sort: order }, Object.assign({}, notLately, f));
           const have = new Set(list.map((p) => p.id));
           list = list.concat(pieces("scene", old).filter((p) => !have.has(p.id)));
         }
@@ -329,6 +320,17 @@ export async function render(main) {
       for (let i = 0; i < Math.max(res[0].length, res[1].length); i++) [res[0][i], res[1][i]].forEach((p) => p && out.push(p));
       return c.sort === "random" ? out.sort(() => Math.random() - 0.5) : out;
     };
+  }
+
+  // For you's "because you watched" line and its See all link: the For you page with the same
+  // tags (the top 3 of this week, any of them) in the same order
+  function paintForYou() {
+    const sec = box.querySelector('[data-home="foryou"]');
+    if (!sec || !fyLast) return;
+    const why = sec.querySelector("[data-why]");
+    if (why) why.innerHTML = `${esc(t("because you watched"))} ${tagLinks(fyLast.tags)}`;
+    const all = sec.querySelector("[data-fyall]");
+    if (all) all.href = "#/foryou?" + new URLSearchParams({ top: "3", days: "7", all: "0", because: fyLast.tags.map((x) => x.id).join(","), sort: "random", seed: fyLast.seed.replace("random_", "") });
   }
 
   // A section of performers: cards in a grid (the heart works, a click opens the performer)

@@ -2497,3 +2497,35 @@ html.kb-glass .kb-find, html.kb-glass .kb-find-row { border-top-color: var(--gla
 .kb-disc-presets .kb-field { width: 160px; height: 28px; padding: 0 8px; font-size: 13px; }
 .kb-disc-presets-l { color: var(--text-2); font: 600 12px/1 var(--f-label); }
 .ssd-search-filters .kb-rf { margin: 0 0 8px; }
+
+/* performer tagger – the performer page's "Link them" lines in a row after a save */
+.kb-ptg-linkhead { margin: 0 0 8px; line-height: 1.4; }
+/* performer tagger – the picked photo shows whole and big right above the pictures to pick from */
+.kb-ptg-big { display: block; width: 100%; margin-bottom: 8px; line-height: 0; }
+.kb-ptg-big img { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; margin: 0 auto; border-radius: 6px; border: 2px solid var(--pink); }
+@media (max-width: 640px) { .kb-ptg-big img { max-height: 55vh; } }
+/* phone – the row's own picture: the whole photo, 200 px tall, as wide as the photo (its img had no real height, so the
+   box showed only its top part); no photo: the empty box keeps a portrait shape */
+@media (max-width: 640px) {
+  .kb-tg-thumb.kb-ptg-thumb { display: flex; align-items: center; justify-content: center; align-self: flex-start; width: auto; min-width: 134px; max-width: 100%; height: 200px; }
+  .kb-ptg-thumb img { display: block; width: auto; height: 100%; max-width: 100%; object-fit: contain; }
+}
+.kb-ptg-links .kb-taglink { margin: 0 0 10px; }
+/* performer tagger – pick one of the found pictures */
+.kb-ptg-pics { display: flex; flex-wrap: wrap; gap: 6px; }
+.kb-ptg-pic { padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; cursor: pointer; line-height: 0; }
+.kb-ptg-pic img { width: 64px; height: 96px; object-fit: cover; border-radius: 4px; }
+.kb-ptg-pic.is-on { border-color: var(--pink); }
+.kb-tg-field:has(.kb-ptg-pics) { align-items: flex-start; }
+.kb-ptg-thumb { position: relative; }
+.kb-ptg-thumb.is-preview { outline: 2px solid var(--pink); outline-offset: -2px; }
+.kb-ptg-new { position: absolute; left: 6px; top: 6px; padding: 1px 6px; border-radius: 4px; background: var(--pink); color: #fff; font-size: 11px; font-weight: 700; }
+/* For you – the page's choices (top tags, history, any / all) and its line */
+.kb-fy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: -4px 0 16px; }
+.kb-fy-top input { width: 150px; }
+.kb-fy-top b { min-width: 2ch; color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.kb-fy-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kb-fy-lab { color: var(--faint); font: 400 13px/1 var(--f-label); }
+.kb-fy-why a { color: var(--text); font-weight: 600; }
+.kb-fy-why a:hover { color: var(--pink); }
+.kb-fy-split { color: var(--faint); }

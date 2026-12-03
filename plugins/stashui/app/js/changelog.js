@@ -7,6 +7,16 @@
 
 export const CHANGES = [
   {
+    v: "3.150.0",
+    date: "2026-12-03",
+    items: [
+      ["ui", "For you has a page of its own (menu → For you, or “See more” on the home page): the tags you watched most pick the scenes – how many tags, from the last 7, 30 or 90 days or all time, any tag or all of them. Never watched ones come first, then those not played for two weeks (patch by stashtinker).", "“为你推荐”有了独立页面（菜单 → 为你推荐，或首页的“查看更多”）：由你观看最多的标签挑选场景 —— 标签数量、最近 7/30/90 天或全部时间、任一标签或全部标签。先是从未看过的，然后是两周未播放的（补丁来自 stashtinker）。", "foryou::[data-fytop]"],
+      ["ui", "Duplicates has an Images tab: pictures that look the same (Stash's perceptual hashes, with a button that makes the missing ones) and the same file in several places; keep the best, tick copies by rule, delete – the files only if you tick that (patch by stashtinker).", "“重复项”新增图片标签页：外观相同的图片（使用 Stash 的感知哈希，可一键生成缺少的）以及位于多处的同一文件；保留最佳、按规则勾选、删除 —— 只有勾选时才删除磁盘文件（补丁来自 stashtinker）。", "duplicates/images::[data-acc]"],
+      ["ui", "Performer tagger: “Save all chosen” saves every picked result at once, you can pick one of up to 8 found pictures, missing tags can be created, and after saving it offers to link scenes, images and galleries that carry the performer's tags or lie in a folder with their name (patch by stashtinker).", "演员标记器：“保存全部已选”一次保存所有已选结果；可从最多 8 张找到的图片中挑选；可创建缺少的标签；保存后会提示关联带有该演员标签或位于其同名文件夹中的场景、图片和图库（补丁来自 stashtinker）。", "performer-tagger::[data-all]"],
+      ["ui", "Back and Forward bring you to the place in the list where you were, also after the list had loaded more (patch by stashtinker).", "后退和前进会回到列表中原来的位置，即使列表已经加载过更多内容（补丁来自 stashtinker）。"],
+    ],
+  },
+  {
     v: "3.149.0",
     date: "2026-12-03",
     items: [

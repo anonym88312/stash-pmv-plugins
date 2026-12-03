@@ -61,11 +61,17 @@ function readState(q, kind, defaults) {
 
 // Build the Stash filter. base: the page's restriction (folder, tag, gallery). (Shared with the playlists.)
 const buildFilter = (kind, st, base) => filterOf(kind, st, app.favId, base);
+// a filter with one part of a list in parts (opts.parts) – copies, neither is changed
+const partOf = (filter, part) => andInto(JSON.parse(JSON.stringify(filter)), JSON.parse(JSON.stringify(part)));
 let dropBar = null; // the shrinking toolbar's watchers of the last list page (one page at a time)
 
 export function mediaBrowser(host, opts) {
   // opts: { kinds, query, base(kind) → { filter, tagId }, defaults, counts: {kind: n}, onCount(kind, n), persist }
+  // parts(kind) → [filter, …]: the list in parts, one after another (all of the first, then all
+  // of the next …), each on top of the other filters and in the chosen order; onParts([count, …]) once they're counted
   const kinds = opts.kinds;
+  let lastParts = null; // (the parts of the list on screen: Play and "Select all" follow them too)
+  let loadSeq = 0;
   let kind = kinds.includes(opts.query.kind) ? opts.query.kind : opts.initialKind || kinds[0];
   // the sort order kept with "Make default" (per page and kind) beats the page's own default
   const defKey = (k) => (opts.page || "list") + ":" + k;
@@ -484,6 +490,13 @@ export function mediaBrowser(host, opts) {
     pageLog = [];
     const box = $("[data-hang]");
     let critAll = null;
+    // a list in parts – counted once; then page after page of the first part, then of the next
+    // (a part's last page can be short: the next part starts on the next page)
+    const parts = opts.parts ? opts.parts(kind) : null;
+    lastParts = parts;
+    const myLoad = ++loadSeq;
+    let partCounts = null;
+    let cur = { i: 0, page: 1 };
     let prevRaw = null; // the last raw item of the previous page (for extensions)
     // Cards of extension plugins for this page (ext.js) – none when no plugin has registered a source.
     // Every page is kept (pageLog): invalidate() asks the sources again for them.
@@ -514,13 +527,34 @@ export function mediaBrowser(host, opts) {
         if (String(st.sort).startsWith("crit:")) {
           // Stash can't sort by a criterion: the ids of everything that matches come once (just ids), are ordered here,
           // and only the page you look at is fetched in full
-          if (!critAll) critAll = findIds(kind, { q: st.q || undefined, per_page: -1 }, filter, ids).then((r) => sortByCrit(kind, st.sort.slice(5), r.items, st.dir)).then((l) => l.map((x) => x.id));
+          const critOf = (f) => findIds(kind, { q: st.q || undefined, per_page: -1 }, f, ids).then((r) => sortByCrit(kind, st.sort.slice(5), r.items, st.dir));
+          if (!critAll) critAll = (parts ? Promise.all(parts.map((p) => critOf(partOf(filter, p)))).then((ls) => [].concat(...ls)) : critOf(filter)).then((l) => l.map((x) => x.id)); // (each part ordered on its own)
           const order = await critAll;
           const pageIds = order.slice((page - 1) * 60, page * 60);
           const got = pageIds.length ? await findItems(kind, { per_page: pageIds.length }, {}, pageIds) : { items: [] };
           const byId = new Map(got.items.map((x) => [x.id, x]));
           const raws = pageIds.map((id) => byId.get(id)).filter(Boolean);
           return { count: order.length, pieces: raws.map((x) => toPiece(kind, x, app.favId)), extras: await extras(page, order.length, raws, !!ids) };
+        }
+        if (parts) {
+          // the list in parts
+          if (!partCounts) {
+            partCounts = Promise.all(parts.map((p) => findItems(kind, { q: st.q || undefined, per_page: 0 }, partOf(filter, p), ids).then((r) => r.count)));
+            partCounts.then((c) => myLoad === loadSeq && opts.onParts && opts.onParts(c)).catch(() => {});
+          }
+          const counts = await partCounts;
+          const total = counts.reduce((a, b) => a + b, 0);
+          while (cur.i < parts.length) {
+            const { i, page: pg } = cur;
+            if ((pg - 1) * 60 >= counts[i]) {
+              cur = { i: i + 1, page: 1 };
+              continue;
+            }
+            const r = await findItems(kind, { q: st.q || undefined, page: pg, per_page: 60, sort, direction: st.dir }, partOf(filter, parts[i]), ids);
+            cur = r.items.length < 60 ? { i: i + 1, page: 1 } : { i, page: pg + 1 };
+            if (r.items.length) return { count: total, pieces: r.items.map((x) => toPiece(kind, x, app.favId)), extras: await extras(page, total, r.items, !!ids) };
+          }
+          return { count: total, pieces: [], extras: await extras(page, total, [], !!ids) };
         }
         const r = await findItems(kind, { q: st.q || undefined, page, per_page: 60, sort, direction: st.dir }, filter, ids);
         return { count: r.count, pieces: r.items.map((x) => toPiece(kind, x, app.favId)), extras: await extras(page, r.count, r.items, !!ids) };
@@ -633,9 +667,15 @@ export function mediaBrowser(host, opts) {
           try {
             const base = opts.base ? opts.base(kind) : null;
             const find = { q: st.q || undefined, per_page: -1 };
-            const r = mixed() // (the Both tab: both kinds)
-              ? { items: [].concat(...(await Promise.all(MIX_KINDS.map((k) => findIds(k, find, subFilter(k), null).then((x) => x.items.map((y) => ({ key: k + ":" + y.id }))))))) }
-              : await findIds(kind, find, bf(kind, st, base), await restrictIds(kind, st));
+            let r;
+            if (mixed()) // (the Both tab: both kinds)
+              r = { items: [].concat(...(await Promise.all(MIX_KINDS.map((k) => findIds(k, find, subFilter(k), null).then((x) => x.items.map((y) => ({ key: k + ":" + y.id }))))))) };
+            else {
+              const f = bf(kind, st, base);
+              const rid = await restrictIds(kind, st);
+              // (a list in parts – all of its parts)
+              r = lastParts ? { items: [].concat(...(await Promise.all(lastParts.map((p) => findIds(kind, find, partOf(f, p), rid).then((x) => x.items))))) } : await findIds(kind, find, f, rid);
+            }
             hang.selectKeys(r.items.map((x) => x.key || kind + ":" + x.id));
             toast(t("{n} selected", { n: fmtNum(r.items.length) }), "ok");
           } finally {
@@ -878,6 +918,18 @@ export function mediaBrowser(host, opts) {
         const p = mixPager({ fetch: mixFetch({ q: st.q || undefined, sort, direction: st.dir }), sort: st.sort, dir: st.dir, seed: st.seed, per: 200 });
         list = (await p.next(200)).map((g) => toPiece(g.kind, g.raw, app.favId));
         r = { items: list };
+      } else if (lastParts) {
+        // a list in parts plays in its order – the first part, then the next … (each part ordered on its own when
+        // sorted by a criterion)
+        const f = bf(kind, st, base);
+        const rid = await restrictIds(kind, st);
+        r = { items: [] };
+        for (const p of lastParts) {
+          if (r.items.length >= 200) break;
+          const got = await findItems(kind, crit ? find : Object.assign({}, find, { per_page: 200 - r.items.length }), partOf(f, p), rid);
+          r.items.push(...(crit ? await sortByCrit(kind, st.sort.slice(5), got.items, st.dir) : got.items));
+        }
+        r.items = r.items.slice(0, 200);
       } else {
         r = await findItems(kind, find, bf(kind, st, base), await restrictIds(kind, st));
         if (crit) r.items = (await sortByCrit(kind, st.sort.slice(5), r.items, st.dir)).slice(0, 200);

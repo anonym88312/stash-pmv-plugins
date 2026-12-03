@@ -15,6 +15,7 @@ export function caps() {
       su: __type(name: "SceneUpdateInput") { inputFields { name } }
       su2: __type(name: "StudioUpdateInput") { inputFields { name } }
       g: __type(name: "Group") { fields { name } }
+      gm: __type(name: "GenerateMetadataInput") { inputFields { name } }
     }`)
       .then((d) => {
         const scene = names(d.s, "fields");
@@ -23,10 +24,11 @@ export function caps() {
           productionDate: scene.has("production_date") && names(d.su, "inputFields").has("production_date"),
           childStudios: names(d.su2, "inputFields").has("child_ids"),
           subGroups: names(d.g, "fields").has("sub_groups"),
+          imagePhashes: names(d.gm, "inputFields").has("imagePhashes"), // Stash 0.31+ (Duplicates → Images)
         };
       })
       .then((c) => (known = c))
-      .catch(() => ({ v32: false, productionDate: false, childStudios: false, subGroups: false }));
+      .catch(() => ({ v32: false, productionDate: false, childStudios: false, subGroups: false, imagePhashes: false }));
   }
   return asked;
 }

@@ -189,7 +189,10 @@ function holdBack(onBack, data, adopt) {
   const id = ++winSeq;
   try {
     if (adopt) history.replaceState(Object.assign({}, history.state, { kbWin: id }), "", location.href);
-    else history.pushState({ kbWin: id, kbScene: data }, "", location.href);
+    else {
+      const entry = history.state && history.state.kbEntry; // the window's step keeps the page's scroll memory (main.js)
+      history.pushState(Object.assign(entry ? { kbEntry: entry } : {}, { kbWin: id, kbScene: data }), "", location.href);
+    }
   } catch (e) {
     return { release() {}, drop() {} };
   }

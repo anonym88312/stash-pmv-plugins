@@ -30,6 +30,7 @@ window.addEventListener("beforeinstallprompt", (e) => {
 
 const ROUTES = [
   { re: /^$/, view: "home" },
+  { re: /^foryou$/, view: "foryou" }, // For you, the whole list
   { re: /^folders$/, view: "folder" },
   { re: /^folder\/(\d+)$/, view: "folder", keys: ["id"] },
   { re: /^scenes$/, view: "list", params: { kind: "scene" } },
@@ -61,6 +62,7 @@ const ROUTES = [
   { re: /^versus$/, view: "versus" },
   { re: /^versus\/ranking$/, view: "versus", params: { tab: "ranking" } },
   { re: /^duplicates$/, view: "dupes" },
+  { re: /^duplicates\/images$/, view: "imgdupes" }, // Duplicates → Images
   { re: /^tagger$/, view: "tagger" },
   { re: /^performer-tagger$/, view: "perftagger" },
   { re: /^queue$/, view: "queue" },
@@ -116,7 +118,7 @@ export function setQuery(patch) {
   const q = Object.assign({}, r.query, patch);
   Object.keys(q).forEach((k) => (q[k] === "" || q[k] == null || q[k] === false) && delete q[k]);
   const qs = new URLSearchParams(q).toString();
-  history.replaceState(null, "", "#/" + r.path + (qs ? "?" + qs : ""));
+  history.replaceState(keepEntry(), "", "#/" + r.path + (qs ? "?" + qs : "")); // keeps the page's scroll memory
   // The page that is open now has this address (otherwise closing a scene or an image opened from it would think the
   // page was left and build it again – at the top, with only the first page of the list)
   if (app.base && !app.overlay) app.base.hash = hashNow();
@@ -130,6 +132,7 @@ export function closeOverlay() {
 
 const loaders = {
   home: () => import("./views/home.js"),
+  foryou: () => import("./views/foryou.js"),
   folder: () => import("./views/folder.js"),
   list: () => import("./views/list.js"),
   gallery: () => import("./views/gallery.js"),
@@ -151,6 +154,7 @@ const loaders = {
   funscripts: () => import("./views/funscripts.js"),
   whatsnew: () => import("./views/whatsnew.js"),
   dupes: () => import("./views/dupes.js"),
+  imgdupes: () => import("./views/imgdupes.js"),
   tagger: () => import("./views/tagger.js"),
   perftagger: () => import("./views/perftagger.js"),
   queue: () => import("./views/queue.js"),
@@ -220,11 +224,71 @@ async function route() {
   await mountBase(r, main, seq);
 }
 
+// ─── Back puts you where you were on a page ───
+// Every page used to open at the top, Back included: go from the performers list to a performer, on to its edit page,
+// then Back twice, and the list started over at the top. Each page (history entry) now gets an id in history.state;
+// its scroll position is kept per id (sessionStorage, the last 60). Mounting a page whose entry already has an id
+// means Back / Forward (a link click makes a new entry, without one), so the position comes back: the page is
+// scrolled there as soon as it is tall enough (lists that load as you scroll get there page by page), for up to 8 s,
+// and a touch, a wheel or a key from you stops it.
+const SCROLL_KEY = "stashui.scrollMem";
+let scrollMem = {};
+try { scrollMem = JSON.parse(sessionStorage.getItem(SCROLL_KEY) || "{}") || {}; } catch (e) { scrollMem = {}; }
+function keepEntry() {
+  const s = history.state;
+  return s && s.kbEntry ? { kbEntry: s.kbEntry } : null;
+}
+function entryOf() {
+  const s = history.state;
+  if (s && s.kbEntry) return { id: s.kbEntry, old: true };
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  try { history.replaceState(Object.assign({}, s || {}, { kbEntry: id }), "", location.href); } catch (e) {}
+  return { id, old: false };
+}
+let scrollSaveT = 0, restoring = null;
+function saveScroll() {
+  if (!app.base || !app.base.entry || app.overlay || restoring) return;
+  scrollMem[app.base.entry] = { y: Math.round(scrollY), at: Date.now() };
+  clearTimeout(scrollSaveT);
+  scrollSaveT = setTimeout(() => {
+    const keys = Object.keys(scrollMem);
+    if (keys.length > 60) keys.sort((a, b) => scrollMem[a].at - scrollMem[b].at).slice(0, keys.length - 60).forEach((k) => delete scrollMem[k]);
+    try { sessionStorage.setItem(SCROLL_KEY, JSON.stringify(scrollMem)); } catch (e) {}
+  }, 300);
+}
+addEventListener("scroll", saveScroll, { passive: true });
+function stopRestore() {
+  if (!restoring) return;
+  clearInterval(restoring.timer);
+  ["touchstart", "wheel", "keydown", "mousedown"].forEach((ev) => removeEventListener(ev, stopRestore, true));
+  restoring = null;
+}
+function restoreScroll(y, seq) {
+  stopRestore();
+  const t0 = Date.now();
+  const step = () => {
+    if (seq !== routeSeq || app.overlay) return stopRestore();
+    const h = document.documentElement.scrollHeight;
+    if (h >= y + innerHeight - 4 || Date.now() - t0 > 8000) {
+      scrollTo(0, Math.min(y, h));
+      stopRestore();
+      saveScroll();
+    } else scrollTo(0, h); // the end of the list in view: the page loads its next part
+  };
+  restoring = { timer: setInterval(step, 120) };
+  ["touchstart", "wheel", "keydown", "mousedown"].forEach((ev) => addEventListener(ev, stopRestore, true));
+  step();
+}
+
 async function mountBase(r, main, seq) {
   abortRoute(); // what the page you left was still asking for isn't needed any more (an open player doesn't count: the page stays)
   if (app.base && app.base.cleanup) app.base.cleanup();
   lockAll(); // hidden folders open only on their own page (the folder page opens its folder again)
-  app.base = { hash: hashNow(), cleanup: null };
+  stopRestore();
+  const ent = entryOf(); // scroll memory
+  const backY = ent.old && scrollMem[ent.id] ? scrollMem[ent.id].y : 0; // read before the scroll to the top below saves 0
+  if (backY > 0) restoring = { timer: 0 }; // no saving until it's back there
+  app.base = { hash: hashNow(), cleanup: null, entry: ent.id };
   document.getElementById("app").classList.remove("is-rail-open");
   markRail(r);
   // Every page gets a fresh element: event handlers of the previous page (e.g. "change" on main)
@@ -237,10 +301,12 @@ async function mountBase(r, main, seq) {
     const mod = await loaders[r.view]();
     if (seq !== routeSeq) return;
     app.base.cleanup = await mod.render(main, r.params, r.query, r);
+    if (backY > 0 && seq === routeSeq) restoreScroll(backY, seq); // Back / Forward
   } catch (e) {
     main.innerHTML = `<div class="kb-empty"><b>${t("That didn't work")}</b><p>${esc(e.message || e)}</p><a class="kb-btn" href="#/">${t("Go to the home page")}</a></div>`;
     console.error("[Stash UI]", e);
   }
+  if (restoring && !restoring.timer) restoring = null; // a page that didn't get to restore doesn't block saving
 }
 
 // ---------- Navigation rail ----------
@@ -754,6 +820,13 @@ async function init() {
     app.favId = await favoriteTagId(false);
   } catch (e) { /* works without the favorite tag too */ }
   window.addEventListener("hashchange", route);
+  // Back to an entry that a page drew again in place (an editor's Save: go(..., true) is a
+  // replaceState) changes the address with a popstate and no hashchange, so the old page stayed on screen. Route when
+  // the address no longer matches the page that is open
+  window.addEventListener("popstate", () => setTimeout(() => {
+    const open = app.overlay ? null : app.base && app.base.hash;
+    if (open && open !== hashNow() && !parseHash().overlay) route();
+  }, 0));
   route();
   import("./jobs.js").then((m) => m.watchJobs()).catch(() => {});
   import("./autobackup.js").then((m) => m.startAutoBackup()).catch(() => {}); // the settings of this browser are copied to Stash

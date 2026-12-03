@@ -7,6 +7,7 @@ import { esc, icon, toast, errorToast, confirmDialog, menu, fmtDuration, fmtByte
 import { t } from "../i18n.js";
 import { gql, destroyItems } from "../api.js";
 import { roomHidden } from "../hidden.js";
+import { dupeTabs } from "./imgdupes.js";
 
 const ACCURACY = [
   [0, "Exact"],
@@ -43,7 +44,7 @@ const ageOf = (s) => new Date((s.files[0] || {}).mod_time || s.created_at || 0).
 // Rules for ticking copies in every group (the groups are sorted best first)
 const RULES = [
   { label: "Select nothing", pick: () => [] },
-  { label: "Select all but the highest resolution in each group", pick: (g) => g.slice(1) },
+  { label: "Select all but the best in each group", pick: (g) => g.slice(1) },
   { label: "Select all but the largest file in each group", pick: (g) => g.filter((s) => s !== g.reduce((a, b) => (sizeOf(b) > sizeOf(a) ? b : a))) },
   { label: "Select the oldest file in each group", pick: (g) => [g.reduce((a, b) => (ageOf(b) < ageOf(a) ? b : a))] },
   { label: "Select the newest file in each group", pick: (g) => [g.reduce((a, b) => (ageOf(b) > ageOf(a) ? b : a))] },
@@ -68,11 +69,12 @@ export async function render(main) {
   const failed = new Map(); // id → why it couldn't be deleted (shown on its card until the list is loaded again)
   let busy = false;
 
+  const tabs = dupeTabs("scene"); // the tabs Scenes | Images (Duplicates → Images: views/imgdupes.js)
   main.innerHTML = `
     <header class="kb-head"><div class="kb-head-title">
       <h1 class="kb-h1">${t("Duplicates")}</h1>
       <p class="kb-sub">${t("Scenes that look the same, side by side. Keep the best copy and delete the rest.")}</p>
-    </div></header>
+    </div>${tabs}</header>
     <div class="kb-ptools">
       <span class="kb-hint">${t("Accuracy")}</span>
       <div class="kb-seg" data-acc>${ACCURACY.map(([v, l]) => `<button type="button" data-v="${v}"${v === distance ? ' class="is-on"' : ""}>${t(l)}</button>`).join("")}</div>

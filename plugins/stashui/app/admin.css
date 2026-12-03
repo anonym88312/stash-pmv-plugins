@@ -686,3 +686,16 @@ html.kb-glass .kb-hrow { background: linear-gradient(135deg, rgba(255, 255, 255,
 .kb-menudlg-list .kb-chk[hidden] { display: none; }
 .kb-menudlg .kb-hidedlg-all .kb-field { flex: 1; min-width: 120px; height: 32px; }
 html.kb-glass .kb-hidedlg-group { border-top-color: var(--glass-edge); }
+/* Duplicates → Images – the picture whole (not cut to 16:9), the note on a copy (the same
+   file in several places, in a zip file) and the line about the perceptual hashes with its button */
+.kb-dupe-thumb.is-pic { aspect-ratio: 4 / 3; }
+.kb-dupe-thumb.is-pic img { object-fit: contain; }
+.kb-dupe-note { color: var(--pink) !important; }
+.kb-dupe-hashes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 14px; }
+.kb-dupe-hashes[hidden] { display: none; }
+.kb-dupe-hashes b { color: var(--text); font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { .kb-dupe-row.is-pics { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; } }
+/* (the bar with Select … and Delete selected sticks at the top: where the menu button floats over the page, the bar's
+   left end stays clear of it – on both tabs) */
+@media (max-width: 860px) { .kb-dupe-bulk { padding-left: 60px; } }
+html[data-rail="hidden"] .kb-dupe-bulk { padding-left: 60px; }

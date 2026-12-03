@@ -8,6 +8,7 @@ import { navItems, hasNav } from "./ext.js";
 export const NAV = [
   { group: null, items: [
     { href: "", label: "Start", icon: "home", match: /^$/ },
+    { href: "foryou", label: "For you", icon: "sparkle", match: /^foryou/ },
     { href: "search", label: "Search", icon: "search", match: /^search/ },
   ] },
   { group: "Library", items: [
