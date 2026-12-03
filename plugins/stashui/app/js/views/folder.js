@@ -8,6 +8,14 @@ import { openFolder, roomHidden, hiddenEntryOf, hiddenItems, hiddenState, hidden
 import { saveHidden } from "../hiddensync.js";
 import { PLACE_GROUPS, placesOf, whereText } from "../hideplaces.js";
 
+// "12 videos and 3 images, plus 2 subfolders" – only "2 subfolders" when the folder holds nothing of its own
+function roomLine(videos, images, subfolders) {
+  const own = [videos ? plural(videos, "video", "videos") : "", images ? plural(images, "image", "images") : ""].filter(Boolean).join(t(" and "));
+  if (!subfolders) return own;
+  const what = plural(subfolders, "subfolder", "subfolders");
+  return own ? own + t(", plus {what}", { what }) : what;
+}
+
 // ─── which folders show in the menu ───
 // "In the menu" on a folder's page picks which of its subfolders the menu lists (on the Folders page: the top folders).
 // Kept in this browser as the paths left out (menuSkip), so a new folder shows up by default; main.js draws the menu.
@@ -276,7 +284,7 @@ export async function render(main, params, query) {
           .map((n) => `<span><a href="#/folder/${n.id}">${esc(n.name)}</a></span>`)
           .join("")}</nav>
         <h1 class="kb-h1">${esc(node.name)}</h1>
-        <p class="kb-sub">${[node.tvid ? plural(node.tvid, "video", "videos") : "", node.timg ? plural(node.timg, "image", "images") : ""].filter(Boolean).join(t(" and "))}${shownKids(node).length ? t(", plus {what}", { what: plural(shownKids(node).length, "subfolder", "subfolders") }) : ""}</p>
+        <p class="kb-sub">${roomLine(node.tvid, node.timg, shownKids(node).length)}</p>
       </div>
       <div class="kb-head-tools">
         <span data-hidebox></span>
@@ -335,7 +343,7 @@ export async function render(main, params, query) {
       const c = m.get(node.id);
       const sub = main.querySelector(".kb-sub");
       if (!c || !sub) return;
-      sub.textContent = [c[0] ? plural(c[0], "video", "videos") : "", c[1] ? plural(c[1], "image", "images") : ""].filter(Boolean).join(t(" and ")) + (shownKids(node).length ? t(", plus {what}", { what: plural(shownKids(node).length, "subfolder", "subfolders") }) : "");
+      sub.textContent = roomLine(c[0], c[1], shownKids(node).length);
     }).catch(() => {});
   }
   const depth = deep ? -1 : 0;

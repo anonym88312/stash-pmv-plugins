@@ -9,7 +9,7 @@ import { gql } from "../api.js";
 import { runBackend } from "../interactive.js";
 import { applyClipsDir } from "../clipsdir.js";
 import { parseTime } from "../audiox.js";
-import { fmt, intoStash } from "./clipcut.js";
+import { fmt, intoStash, lockExact } from "./clipcut.js";
 
 const Q = `query($f: FindFilterType, $m: SceneMarkerFilterType) { findSceneMarkers(filter: $f, scene_marker_filter: $m) { count scene_markers {
   id title seconds end_seconds primary_tag { id name } tags { id name }
@@ -66,6 +66,7 @@ export async function openMarkerClips({ q = "", tags = [], sceneId = null } = {}
       <div class="kb-cut-opts">
         <label class="kb-cut-opt"><input type="radio" name="kb-mkc-q" value="fast" data-q${cut.precise ? "" : " checked"}><span><b>${t("Fast")}</b> ${t("– no re-encoding, same quality; the start snaps to the nearest earlier keyframe (can be a second or two off)")}</span></label>
         <label class="kb-cut-opt"><input type="radio" name="kb-mkc-q" value="precise" data-q${cut.precise ? " checked" : ""}><span><b>${t("Exact")}</b> ${t("– re-encoded (H.264), frame-accurate, takes longer")}</span></label>
+        <p class="kb-hint" data-qnote hidden>${t("Joined and cropped clips are always cut “Exact”.")}</p>
         <label class="kb-cut-opt"><input type="checkbox" data-join${cut.join ? " checked" : ""}><span>${t("Join the clips of each video into one")}</span></label>
         <label class="kb-cut-opt kb-mkc-sub"><input type="checkbox" data-joinall${cut.joinAll ? " checked" : ""}><span>${t("…and put everything from all the videos into ONE video (always Exact, the same size for all)")}</span></label>
         <label class="kb-cut-opt kb-mkc-sub"><input type="checkbox" data-shuffle${cut.shuffle ? " checked" : ""}><span>${t("Mix the clips in a random order")}</span></label>
@@ -315,15 +316,17 @@ export async function openMarkerClips({ q = "", tags = [], sceneId = null } = {}
     $("[data-join]").disabled = joinAllBox.checked;
     $("[data-shuffle]").disabled = !joinAllBox.checked;
     $("[data-shuffle]").closest("label").classList.toggle("is-off", !joinAllBox.checked);
-    el.querySelectorAll("[data-q]").forEach((q) => (q.disabled = joinAllBox.checked));
+    quality.sync();
   };
+  const quality = lockExact(el, cut.precise, () => $("[data-join]").checked || joinAllBox.checked);
+  $("[data-join]").addEventListener("change", quality.sync);
   joinAllBox.onchange = syncJoinAll;
   syncJoinAll();
 
   async function save() {
     const picked = rows.filter(used);
     if (!picked.length || busy) return;
-    const ox = { precise: $("[data-q][value=precise]").checked, join: $("[data-join]").checked, joinAll: joinAllBox.checked, shuffle: $("[data-shuffle]").checked, folder: $("[data-sub]").checked ? "Clips" : "same", meta: metaBox.checked };
+    const ox = { precise: quality.precise(), join: $("[data-join]").checked, joinAll: joinAllBox.checked, shuffle: $("[data-shuffle]").checked, folder: $("[data-sub]").checked ? "Clips" : "same", meta: metaBox.checked };
     store.set("clipOpts", Object.assign(store.get("clipOpts", {}), ox));
     if (ox.joinAll) return saveAll(picked, ox);
     busy = true;

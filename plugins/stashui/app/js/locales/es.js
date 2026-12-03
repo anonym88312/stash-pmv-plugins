@@ -3089,4 +3089,5 @@ export default {
   "Extra copies of pictures that stay: {n} – only those files go, the pictures keep another copy.": "Copias sobrantes de imágenes que se quedan: {n}. Solo se van esos archivos y las imágenes conservan otra copia.",
   "{n} of {m} images have no perceptual hash yet and can't be compared.": "{n} de {m} imágenes aún no tienen hash perceptual y no se pueden comparar.",
   "{n} with scenes to link below": "{n} con escenas por vincular abajo",
+  "Joined and cropped clips are always cut “Exact”.": "Los clips unidos o recortados siempre se cortan en modo «Exacta».",
 };

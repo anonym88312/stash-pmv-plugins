@@ -3144,4 +3144,5 @@ export default {
   "Extra copies of pictures that stay: {n} – only those files go, the pictures keep another copy.": "Зайві копії зображень, що лишаються: {n} — видаляються тільки ці файли, у зображень лишається інша копія.",
   "{n} of {m} images have no perceptual hash yet and can't be compared.": "Без перцептивного хешу: {n} з {m} зображень — їх не можна порівняти.",
   "{n} with scenes to link below": "Нижче зі сценами для прив'язки: {n}",
+  "Joined and cropped clips are always cut “Exact”.": "Об’єднані та кадровані кліпи завжди вирізаються в режимі «Точно».",
 };

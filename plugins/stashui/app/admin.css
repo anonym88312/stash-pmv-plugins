@@ -503,6 +503,8 @@ html.kb-glass .kb-srccaret:hover { background: color-mix(in srgb, var(--bg-3) 45
 .kb-cut-opt { display: flex; align-items: flex-start; gap: 10px; font: 400 13.5px/1.4 var(--f-text); color: var(--text-2); cursor: pointer; }
 .kb-cut-opt input { margin-top: 3px; accent-color: var(--pink); }
 .kb-cut-opt b { color: var(--text); }
+.kb-cut-opt.is-off { opacity: .5; cursor: default; }
+.kb-cut-opts > .kb-hint { margin: -2px 0 2px; }
 html.kb-glass .kb-cut-row { border-bottom-color: rgba(255, 255, 255, .16); }
 html.kb-glass .kb-cut .kb-drawer-foot { background: rgba(255, 255, 255, .06); }
 

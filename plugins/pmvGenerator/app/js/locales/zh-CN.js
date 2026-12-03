@@ -3168,4 +3168,5 @@ export default {
   "Extra copies of pictures that stay: {n} – only those files go, the pictures keep another copy.": "保留图片的多余副本：{n} —— 只删除这些文件，图片保留另一份。",
   "{n} of {m} images have no perceptual hash yet and can't be compared.": "{m} 张图片中有 {n} 张还没有感知哈希，无法比较。",
   "{n} with scenes to link below": "下方有 {n} 个待关联场景",
+  "Joined and cropped clips are always cut “Exact”.": "合并和裁剪画面的片段总是用“精确”方式剪切。",
 };

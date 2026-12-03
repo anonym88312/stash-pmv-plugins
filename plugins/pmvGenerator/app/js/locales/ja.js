@@ -3112,4 +3112,5 @@ export default {
   "Extra copies of pictures that stay: {n} – only those files go, the pictures keep another copy.": "残る画像の余分なコピー：{n} — そのファイルだけが削除され、画像には別のコピーが残ります。",
   "{n} of {m} images have no perceptual hash yet and can't be compared.": "{m} 枚中 {n} 枚は知覚ハッシュがなく比較できません。",
   "{n} with scenes to link below": "下に {n} 件、シーンのリンク待ちがあります",
+  "Joined and cropped clips are always cut “Exact”.": "結合するクリップと画面を切り抜くクリップは、常に「完全一致」で書き出されます。",
 };

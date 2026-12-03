@@ -20,6 +20,25 @@ export const fmt = (sec) => {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 };
 
+// Joined and cropped clips are re-encoded whatever is picked: while that is so, show "Exact" and lock the two choices, instead of
+// a "Fast" that would be ignored. Returns { precise() = the user's own choice, sync() = look again }.
+export function lockExact(el, precise, forced) {
+  const radios = [...el.querySelectorAll("[data-q]")];
+  const note = el.querySelector("[data-qnote]");
+  const sync = () => {
+    const on = forced();
+    for (const q of radios) {
+      q.checked = (q.value === "precise") === (on || precise);
+      q.disabled = on;
+      q.closest("label").classList.toggle("is-off", on);
+    }
+    note.hidden = !on;
+  };
+  radios.forEach((q) => q.addEventListener("change", () => q.checked && (precise = q.value === "precise")));
+  sync();
+  return { precise: () => precise, sync };
+}
+
 export function openClipCut(x, video) {
   const dur = (x.files[0] || {}).duration || 0;
   const key = "clipDraft." + x.id;
@@ -56,6 +75,7 @@ export function openClipCut(x, video) {
       <div class="kb-cut-opts">
         <label class="kb-cut-opt"><input type="radio" name="kb-cut-q" value="fast" data-q${opts.precise ? "" : " checked"}><span><b>${t("Fast")}</b> ${t("– no re-encoding, same quality; the start snaps to the nearest earlier keyframe (can be a second or two off)")}</span></label>
         <label class="kb-cut-opt"><input type="radio" name="kb-cut-q" value="precise" data-q${opts.precise ? " checked" : ""}><span><b>${t("Exact")}</b> ${t("– re-encoded (H.264), frame-accurate, takes longer")}</span></label>
+        <p class="kb-hint" data-qnote hidden>${t("Joined and cropped clips are always cut “Exact”.")}</p>
         <label class="kb-cut-opt"><input type="checkbox" data-join${opts.join ? " checked" : ""}><span>${t("Join all clips into one video")}</span></label>
         <label class="kb-cut-opt"><input type="checkbox" data-sub${opts.folder === "Clips" ? " checked" : ""}><span>${t("Put them in a subfolder “Clips” next to the original")}</span></label>
         <label class="kb-cut-opt"><input type="checkbox" data-meta${opts.meta ? " checked" : ""}><span>${t("Take over performers, tags and studio, and tag them “Clip”")}</span></label>
@@ -94,6 +114,8 @@ export function openClipCut(x, video) {
   const now = () => (video ? video.currentTime : 0);
   el.querySelectorAll("[data-here]").forEach((b) => (b.onclick = () => ($(b.dataset.here === "from" ? "[data-from]" : "[data-to]").value = fmt(now()))));
   const keep = () => store.set(key, clips);
+  const quality = lockExact(el, opts.precise, () => $("[data-join]").checked || clips.some((c) => c.crop));
+  $("[data-join]").addEventListener("change", quality.sync);
 
   function paintList() {
     const total = clips.reduce((n, c) => n + (c.end - c.start), 0);
@@ -111,6 +133,7 @@ export function openClipCut(x, video) {
           .join("") + `<p class="kb-hint">${t("{n} clips, {d} in total", { n: clips.length, d: fmt(total) })}</p>`
       : `<p class="kb-hint">${t("No clips yet.")}</p>`;
     $("[data-save]").disabled = !clips.length;
+    quality.sync(); // a cropped clip in the list
   }
   paintList();
 
@@ -220,14 +243,14 @@ export function openClipCut(x, video) {
 
   async function save() {
     if (!clips.length) return;
-    const o = { precise: $("[data-q][value=precise]").checked, join: $("[data-join]").checked, folder: $("[data-sub]").checked ? "Clips" : "same", meta: $("[data-meta]").checked, upscale: !!($("[data-upscale]") || {}).checked };
+    const o = { precise: quality.precise(), join: $("[data-join]").checked, folder: $("[data-sub]").checked ? "Clips" : "same", meta: $("[data-meta]").checked, upscale: !!($("[data-upscale]") || {}).checked };
     store.set("clipOpts", o);
     const btns = el.querySelectorAll(".kb-drawer-foot .kb-btn");
     btns.forEach((b) => (b.disabled = true));
     $("[data-barwrap]").hidden = false;
     $("[data-bar]").style.width = "3%";
     try {
-      const r = await runBackend({ mode: "clip_cut", scene_id: x.id, clips, precise: o.precise || clips.some((c) => c.crop), join: o.join, folder: o.folder, upscale: o.upscale, ref_w: (x.files[0] || {}).width || video.videoWidth || 0, ref_h: (x.files[0] || {}).height || video.videoHeight || 0 });
+      const r = await runBackend({ mode: "clip_cut", scene_id: x.id, clips, precise: o.precise || o.join || clips.some((c) => c.crop), join: o.join, folder: o.folder, upscale: o.upscale, ref_w: (x.files[0] || {}).width || video.videoWidth || 0, ref_h: (x.files[0] || {}).height || video.videoHeight || 0 });
       let st;
       for (;;) {
         await new Promise((res) => setTimeout(res, 1200));

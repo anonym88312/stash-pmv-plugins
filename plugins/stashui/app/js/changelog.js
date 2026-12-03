@@ -7,6 +7,15 @@
 
 export const CHANGES = [
   {
+    v: "3.151.2",
+    date: "2026-12-03",
+    items: [
+      ["ui", "Cut clips and Clips from markers: while clips are joined (or one is cropped) “Exact” is shown and “Fast” is greyed out – before, “Fast” could be picked and was silently ignored. Your own choice comes back afterwards.", "剪辑片段和从标记生成片段：合并片段（或裁剪画面）时显示“精确”，“快速”变灰——以前可以选“快速”，但实际上会被忽略。之后会恢复你自己的选择。", "scene/@scene::[data-cut]"],
+      ["ui", "Discover: on phones and with the menu hidden, the Overview / Search switch no longer lies under the menu button.", "发现页面：在手机上以及隐藏菜单时，“概览 / 搜索”切换不再被菜单按钮挡住。", "discover::.kb-disc-hub"],
+      ["ui", "Folders: a folder that only shows subfolders no longer starts its line with a comma.", "文件夹：只包含子文件夹的文件夹，说明文字开头不再出现逗号。"],
+    ],
+  },
+  {
     v: "3.151.1",
     date: "2026-12-03",
     items: [

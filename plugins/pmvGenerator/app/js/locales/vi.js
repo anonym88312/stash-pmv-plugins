@@ -3104,4 +3104,5 @@ export default {
   "Extra copies of pictures that stay: {n} – only those files go, the pictures keep another copy.": "Bản thừa của ảnh được giữ: {n} – chỉ các tệp đó bị xóa, ảnh vẫn còn bản khác.",
   "{n} of {m} images have no perceptual hash yet and can't be compared.": "{n}/{m} ảnh chưa có mã băm cảm quan nên không so sánh được.",
   "{n} with scenes to link below": "{n} mục bên dưới còn cảnh cần liên kết",
+  "Joined and cropped clips are always cut “Exact”.": "Các đoạn được ghép hoặc cắt khung hình luôn được cắt ở chế độ “Chính xác”.",
 };
