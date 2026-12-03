@@ -1,12 +1,14 @@
 /* ─── stashDiscover ──────────────────────────────────────────────────────── */
 /* Grid/cards reuse Stash native .scene-card / .grid-card classes and the     */
-/* native .filtered-list-toolbar so themes apply automatically. Modal uses    */
-/* dark theme (performerMerge pattern).                                       */
+/* native .filtered-list-toolbar so themes apply automatically. Colour comes   */
+/* from the --sx-* tokens the main module puts on :root; this file only        */
+/* consumes them (plus one :root block of static fallbacks, see below).        */
 
 :root {
-  --ssd-primary: #0ca678;
-  --ssd-primary-hover: #099268;
-  --ssd-accent: #f76707;
+  /* 老品牌绿改由主题主色派生：链接 / 进度条 / 开关开启态 / 导航选中项都跟着主题走，
+     主题缺失时才回落到原来的绿（用户 2026-11-30：还有没有别的没跟主题的颜色）。 */
+  --ssd-primary: var(--sx-acc);
+  --ssd-primary-hover: var(--sx-acc-d);
   --ssd-secondary: #495057;
   --ssd-secondary-hover: #868e96;
   /* 演员名 pill 的兜底色（拿到 gender 时改由 .pf-* 覆盖，见 .ssd-pill-performer）。
@@ -21,6 +23,49 @@
   --ssd-modal-text: #e0e0e0;
   --ssd-modal-muted: #999;
   --ssd-radius: 6px;
+}
+
+/* ─── 主题 token 的兜底值（flexoki 暗色）────────────────────────────────────
+   真值由主模块 stashDiscover.js 的 suiteTheme() 注入，作用域是 :root，注入的
+   <style> 在 head 末尾、比本文件晚，所以会覆盖这里。
+   这组值**不能**写在 .ssd-modal / .ssd-imp 这类具体元素上（2026-11-30 修）：
+   元素上的声明优先级永远高于继承来的 :root 值，弹窗就会一直停在兜底的橙色
+   主色（实测 --sx-acc #DA702C），换什么主题都不跟 —— 用户看到的「hover 颜色
+   没跟随主题」就是它。 */
+:root {
+  --sx-bg2: #1C1B1A;
+  --sx-ui: #282726;
+  --sx-ui2: #343331;
+  --sx-ui3: #403E3C;
+  --sx-edge: #48463F;
+  --sx-line: #0D0C0C;
+  --sx-line2: #0B0A0A;
+  --sx-deep: #000000;
+  --sx-tx: #CECDC3;
+  --sx-tx1b: #B7B5AC;
+  --sx-tx2: #878580;
+  --sx-tx3: #575653;
+  --sx-hi: #E6E4D9;
+  --sx-acc: #DA702C;
+  --sx-acc-d: #BC5215;
+  --sx-acc-l: #EC8B49;
+  --sx-acc-tx: #100F0F;
+  --sx-or: #DA702C;
+  --sx-or-tx: #EC8B49;
+  --sx-ye: #D0A215;
+  --sx-ye-tx: #DFB431;
+  --sx-bl: #4385BE;
+  --sx-bl-tx: #66A0C8;
+  --sx-ma: #CE5D97;
+  --sx-re: #D14D41;
+  --sx-re-d: #AF3029;
+  --sx-re-tx: #E8705F;
+  --sx-gr: #879A39;
+  --sx-gr-tx: #A9BA5A;
+  --sx-k: 1;
+  /* 阴影整串由 JS 侧 SHADOW(k) 生成，这里给暗色下 k=1 的值，保证首帧（JS 未跑）不塌 */
+  --sx-sh: 0 1px 0 rgba(0, 0, 0, 0.7), 0 12px 24px -10px rgba(0, 0, 0, 0.65);
+  --sx-float: 0 1px 0 rgba(0, 0, 0, 0.7), 0 20px 50px -12px rgba(0, 0, 0, 0.75);
 }
 
 /* ─── Tab nav link ───────────────────────────────────────────────────────── */
@@ -46,13 +91,11 @@
 }
 
 /* Result count — sits between the filter toolbar and the card grid.
-   Matches native .paginationIndex: 14px / 21px (body font), 400, centered,
-   10px below. Color comes from the native .text-muted class (theme-aware). */
+   Uses the native class set (filter-container / paginationIndex / center-text /
+   text-muted) so font, spacing, centering and color all come from Stash and
+   follow whatever theme is installed. Only the small wrapper is ours. */
 .ssd-count-line {
   margin: 0 4px 10px;
-  text-align: center;
-  font-size: 14px;
-  line-height: 21px;
 }
 
 /* Per-page selector: keep the native width, never squeezed by the toolbar */
@@ -63,13 +106,16 @@
   padding-top: 15px;
 }
 
+/* Per-page selector: keep the native width. 74 是 Stash 原生 select 的宽度，
+   写在 select 身上而不是容器上 —— 主题若把 select 定成 64，容器自然跟着变成
+   64，两者始终同宽（原来容器撑 74、select 64，主题任何画在容器上的东西都会
+   偏出去 10px）。 */
 .ssd-tab-pane .page-size-selector {
-  min-width: 74px;
   flex-shrink: 0;
 }
 .ssd-tab-pane .page-size-selector select {
   width: 100%;
-  min-width: 64px;
+  min-width: 74px;
 }
 
 /* ─── Buttons ─────────────────────────────────────────────────────────────── */
@@ -149,7 +195,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.ssd-toast-act:hover { background: rgba(255, 255, 255, 0.1); }
+.ssd-toast-act:hover { background: var(--sx-ui2); }
 
 /* 批量入库汇总：三个圆点 + 数字（✓ 成功 / ! 跳过 / ✕ 失败）。
    固定三项，宽度不随结果变——用户明确要求提示条别在结束时突然变长。 */
@@ -339,6 +385,266 @@
   gap: 8px;
 }
 
+/* Release-range picker (K2) — reuses the native form-control look; only width
+   and gap are plugin-side so it never stretches inside the flex toolbar. */
+.ssd-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  /* 「自某日起…」的换范围菜单按它定位 */
+  position: relative;
+}
+.ssd-range select,
+.ssd-range input {
+  width: auto;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+/* 英文「Past 180 days」比较长，原生箭头会压到字上：给右侧留出箭头的位置 */
+.ssd-range .ssd-range-sel { padding-right: 26px; }
+/* Date input: the calendar glyph plus 6-digit year needs ~135px; the select
+   next to it keeps its own auto width. */
+
+/* 「自某日起…」：原生下拉收起来，只留 [▾][日期][日历]（用户 2026-11-26）。
+   ▾ 是原来下拉右侧那个展开箭头，挪到日期框左侧并接管「换范围」；三个控件
+   连成一组（边框叠成一条、只留外圈圆角，观感同「网格/列表」那种 btn-group）。 */
+.ssd-range .ssd-range-sel.is-hidden { display: none; }
+.ssd-range .ssd-range-since {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+.ssd-range .ssd-range-since > * {
+  border-radius: 0;
+  position: relative;
+}
+.ssd-range .ssd-range-since > :first-child {
+  border-top-left-radius: var(--ssd-radius);
+  border-bottom-left-radius: var(--ssd-radius);
+}
+.ssd-range .ssd-range-since > :last-child {
+  border-top-right-radius: var(--ssd-radius);
+  border-bottom-right-radius: var(--ssd-radius);
+}
+.ssd-range .ssd-range-since > * + * { margin-left: -1px; }
+.ssd-range .ssd-range-since > :focus,
+.ssd-range .ssd-range-since > :focus-visible { z-index: 2; }
+.ssd-range .ssd-range-open,
+.ssd-range .ssd-range-cal {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 33px;
+  padding: 0;
+  line-height: 1;
+  /* 底色/边框/文字一律交给原生的 .btn btn-secondary（含 :hover、.active），
+     这里不再写死颜色 —— 换主题时才跟得上（2026-11-30） */
+}
+/* 日期那一格：按钮类 + 表单类都由原生给（.btn-secondary.form-control），
+   底色/边框/文字不再写死 */
+.ssd-range .ssd-range-date {
+  /* 94px 是「按 4px 内边距算」的老值：主题给工具栏 .form-control 换上
+     0.75rem 的左右内边距（!important），左右一吃就剩 73px，十位日期要
+     ~72px，正好卡在截断线上（2026-11-29 报「2026-06-02 显示不全」）。
+     104px 把两种内边距都算进去，两边都不截断 */
+  width: 104px;
+  min-width: 0;
+  height: 33px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  max-width: 160px;
+}
+/* ▾ 图标尺寸对齐非 since 状态下原生 select 的背景箭头：实测原生双三角可见范围 7×12 */
+.ssd-range .ssd-range-open svg { width: 7.5px; height: 12px; }
+.ssd-range .ssd-range-cal svg { width: 18px; height: 14px; }
+/* ▾ / 日历图标外面那层 span（见 JS：为了不被主题的 :has(> svg:only-child) 认成
+   纯图标按钮）—— 只负责把图标摆正，不改变原来 button 的 40×33 尺寸 */
+.ssd-range .ssd-range-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── tab（原生按钮外观）三处对齐 ─────────────────────────────────────────
+   1) 圆角：跟原生 .btn 走 —— 没有主题时 0.25rem（Bootstrap .btn 的半径，
+      实测原生按钮 3.5px；这里原来是 --ssd-radius 6px，比同一排所有按钮都
+      圆一档），有主题时吃主题的 --radius-sm（Refract 12px）。
+   2) 组内只留外圈：主题给工具栏每个 .btn-secondary 都写了 12px !important，
+      中间那格也得跟着压平，否则三格各自成胶囊。
+   3) 双三角：Stash 靠 select 的 background-image 画那对三角，Refract 给工具栏
+      控件套 background: var(--glass-bg) !important（简写会连图一起重置），
+      于是「每页个数」只剩右内边距、「近 N 天」连箭头都没了。这里把原生那张
+      图原样补回来：同一份 SVG、同一位置 calc(100% - 2px) 50%、同一尺寸
+      （auto = viewBox 的 4.95×10）。没主题时与原生完全重合。 */
+body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > * { border-radius: 0 !important; }
+body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :first-child {
+  border-top-left-radius: var(--radius-sm, .25rem) !important;
+  border-bottom-left-radius: var(--radius-sm, .25rem) !important;
+}
+body .ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-since > :last-child {
+  border-top-right-radius: var(--radius-sm, .25rem) !important;
+  border-bottom-right-radius: var(--radius-sm, .25rem) !important;
+}
+/* 高度不单独对齐：主题对工具栏按钮统一 2.2rem，偏把「每页个数」「排序」组
+   写成 30px !important，一排差 0.8px —— 那是它对原生页面同样做的事，原生
+   筛选栏也长这样，我们不去抬。自己画的刷新按钮不写死高度，交给主题的
+   .btn-secondary 规则接管就是 2.2rem（用户 2026-11-30：不为某个主题专门写）。 */
+/* 箭头不由我们画：两颗都是原生 select.form-control，那对双三角是 Stash core
+   给 select 的 background-image，我们照原生用、也照原生跟着走。主题若把 select
+   的背景清掉（Refract 就是 `background: ... !important` 简写外加
+   `background-image: none !important`），它对原生页面上的 select 做的是同一件事
+   —— 这里不补图、不抢、也不替它画箭头（用户 2026-11-30：能用原生元素名的必须
+   用原生，不为某个主题专门写规则，对不上就不管）。 */
+/* 右内边距 = 原生箭头占位：发行时间文案长（英文要「Past 180 days」），
+   留 26px，否则文字会排到箭头底下 */
+.ssd-tab-pane .filtered-list-toolbar .ssd-range .ssd-range-sel {
+  padding-right: 26px;
+}
+/* 换范围菜单：和原生下拉一样贴着按钮展开，横向越界由 JS 平移/翻上 */
+.ssd-range-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1050;
+  min-width: 140px;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-radius: 8px;
+}
+.ssd-range-menu.is-above { top: auto; bottom: calc(100% + 4px); }
+.ssd-range-menu[hidden] { display: none; }
+/* 原生 tab：.dropdown-menu.show 是 display:block，这里要竖向 flex */
+.ssd-range-menu.dropdown-menu.show { display: flex; margin: 0; }
+.ssd-range-item {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ssd-range-item:hover { background: var(--sx-ui2); }
+.ssd-range-item.on { color: var(--ssd-primary); }
+.ssd-range-item:disabled { opacity: 0.5; cursor: not-allowed; }
+.ssd-range-menu.dropdown-menu.show .ssd-range-item.on { color: var(--ssd-primary); background: transparent; }
+.ssd-range-menu { overflow-y: auto; overscroll-behavior: contain; }
+
+/* 自绘月历：DOM 结构、元素类名全部沿用 Stash 原生的 react-datepicker
+   （div.react-datepicker > __month-container > __header + __month > __week > __day），
+   配色/尺寸/间距都交给原生 CSS 与主题覆盖链，这里只补「当弹层用」必须的几条：
+   定位、阴影、限高滚动，以及月份/年份下拉的滚动区域 */
+/* 注意选择器带 .react-datepicker：库里的 .react-datepicker 也声明了 position: relative，
+   同级选择器看的是加载顺序，这里用两类的特异性压过去，弹层才真的是绝对定位 */
+.ssd-range-cal-pop.react-datepicker {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1050;
+  /* 绝对定位在窄容器（发现页那组只有 148 宽）里会被 shrink-to-fit 挤窄，
+     这里按内容定宽并兜住原生卡片的 212 */
+  width: max-content;
+  min-width: 212px;
+  max-width: calc(100vw - 16px);
+  /* 原生 .react-datepicker 是 inline-block，弹层里用 block，免得吃行内基线；
+     字号照原生 .8rem（11.2px），发现页那类没加载 DateInput 样式块的路由靠这条兜底 */
+  display: block;
+  font-size: 0.8rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  overflow: visible;
+}
+.ssd-range-cal-pop.react-datepicker.is-above { top: auto; bottom: calc(100% + 4px); }
+/* 只有被限高时才允许内部滚动，否则会把卡片里的下拉裁掉 */
+.ssd-range-cal-pop.react-datepicker.is-scroll { overflow-y: auto; overscroll-behavior: contain; }
+/* 月份/年份读值：原生就是加粗、居中、不带下箭头（container 的 margin 控制两段间距） */
+.ssd-range-cal-sel { cursor: pointer; }
+.ssd-range-cal-sel:hover { background: var(--sx-ui2); }
+.ssd-range-cal-sel[aria-expanded="true"] { background: var(--sx-ui3); }
+.ssd-range-cal-sel:focus-visible { outline: 1px solid var(--sx-acc); outline-offset: 1px; }
+/* 月份/年份下拉：底色/选项 hover 由原生 __month-dropdown / __year-dropdown 规则给，
+   这里只补年份长列表的滚动、最小宽度和阴影 */
+.ssd-range-cal-menu {
+  position: absolute;
+  z-index: 1060;
+  min-width: 105px;
+  max-height: 288px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+.ssd-range-cal-opt {
+  cursor: pointer;
+  line-height: 20px;
+}
+.ssd-range-cal-opt.on { font-weight: 700; }
+/* 前后补位的日子不属于本月，只做展示 */
+.ssd-range-cal-day.react-datepicker__day--outside-month { cursor: default; }
+
+/* ---------------------------------------------------------------
+   原生 react-datepicker 的基础结构样式（只作用于本插件日历卡）
+   Stash 把这份样式放在按需加载的 DateInput chunk 里，发现页那类路由不会加载它，
+   类名虽然对上了但没有骨架（格子不并排、箭头变成普通按钮）。
+   下面是从该 chunk 里摘出来、按 .ssd-range-cal-pop 收窄的一份拷贝：
+   特异性 (0,2,0) 高于库基线 (0,1,0)、低于 Stash/主题的 div.react-datepicker 覆盖 (0,2,1)，
+   所以配色仍由主题决定，这里只管「怎么排」。
+   只留本卡片真正 emit 的：__month-year-* / --select / --down-arrow 这些用不到的已裁掉。
+   --------------------------------------------------------------- */
+/* 回归 O4：骨架照着 chunk 抄时把边线也抄成 #aeaeae（库的浅色默认值），暗色主题下
+   比四周亮一档。Stash 的 --bs-* 变量实测全为空（getComputedStyle 取不到），
+   所以下面两条实际走 fallback #30404d —— 与暗色主题表头/下拉的实测边线同色；
+   主题哪天补上 --bs-border-color 就自动跟随，不用再改这两行。 */
+.ssd-range-cal-pop .react-datepicker__navigation-icon:before { border-color:#ccc;border-style:solid;border-width:3px 3px 0 0;content:"";display:block;height:9px;position:absolute;top:6px;width:9px }
+.ssd-range-cal-pop .react-datepicker__header { text-align:center;background-color:#f0f0f0;border-bottom:1px solid var(--bs-border-color,#30404d);border-top-left-radius:.3rem;padding:8px 0;position:relative }
+.ssd-range-cal-pop .react-datepicker__header:not(.react-datepicker__header--has-time-select) { border-top-right-radius:.3rem }
+.ssd-range-cal-pop .react-datepicker__month-dropdown-container--scroll, .ssd-range-cal-pop .react-datepicker__year-dropdown-container--scroll { display:inline-block;margin:0 15px }
+.ssd-range-cal-pop .react-datepicker__navigation { align-items:center;background:none;display:flex;justify-content:center;text-align:center;cursor:pointer;position:absolute;top:2px;padding:0;border:none;z-index:1;height:32px;width:32px;text-indent:-999em;overflow:hidden }
+.ssd-range-cal-pop .react-datepicker__navigation--previous { left:2px }
+.ssd-range-cal-pop .react-datepicker__navigation--next { right:2px }
+.ssd-range-cal-pop .react-datepicker__navigation:hover *:before { border-color:#a6a6a6 }
+.ssd-range-cal-pop .react-datepicker__navigation-icon { position:relative;top:-1px;font-size:20px;width:0 }
+.ssd-range-cal-pop .react-datepicker__navigation-icon--next { left:-2px }
+.ssd-range-cal-pop .react-datepicker__navigation-icon--next:before { transform:rotate(45deg);left:-7px }
+.ssd-range-cal-pop .react-datepicker__navigation-icon--previous { right:-2px }
+.ssd-range-cal-pop .react-datepicker__navigation-icon--previous:before { transform:rotate(225deg);right:-7px }
+.ssd-range-cal-pop .react-datepicker__month { margin:.4rem;text-align:center }
+.ssd-range-cal-pop .react-datepicker__day-names { white-space:nowrap;margin-bottom:-8px }
+.ssd-range-cal-pop .react-datepicker__week { white-space:nowrap }
+.ssd-range-cal-pop .react-datepicker__day-name, .ssd-range-cal-pop .react-datepicker__day { color:#000;display:inline-block;width:1.7rem;line-height:1.7rem;text-align:center;margin:.166rem }
+.ssd-range-cal-pop .react-datepicker__day { cursor:pointer }
+.ssd-range-cal-pop .react-datepicker__day:hover { border-radius:.3rem;background-color:#f0f0f0 }
+.ssd-range-cal-pop .react-datepicker__day--today { font-weight:700 }
+.ssd-range-cal-pop .react-datepicker__day--disabled { cursor:default;color:#ccc }
+.ssd-range-cal-pop .react-datepicker__day--disabled:hover { background-color:transparent }
+.ssd-range-cal-pop .react-datepicker__year-read-view, .ssd-range-cal-pop .react-datepicker__month-read-view { border:1px solid transparent;border-radius:.3rem;position:relative }
+.ssd-range-cal-pop .react-datepicker__year-read-view:hover, .ssd-range-cal-pop .react-datepicker__month-read-view:hover { cursor:pointer }
+.ssd-range-cal-pop .react-datepicker__year-dropdown, .ssd-range-cal-pop .react-datepicker__month-dropdown { background-color:#f0f0f0;position:absolute;width:50%;left:25%;top:30px;z-index:1;text-align:center;border-radius:.3rem;border:1px solid var(--bs-border-color,#30404d) }
+.ssd-range-cal-pop .react-datepicker__year-dropdown:hover, .ssd-range-cal-pop .react-datepicker__month-dropdown:hover { cursor:pointer }
+.ssd-range-cal-pop .react-datepicker__year-option, .ssd-range-cal-pop .react-datepicker__month-option { line-height:20px;width:100%;display:block;margin-left:auto;margin-right:auto }
+.ssd-range-cal-pop .react-datepicker__year-option:first-of-type, .ssd-range-cal-pop .react-datepicker__month-option:first-of-type { border-top-left-radius:.3rem;border-top-right-radius:.3rem }
+.ssd-range-cal-pop .react-datepicker__year-option:last-of-type, .ssd-range-cal-pop .react-datepicker__month-option:last-of-type { -webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none;border-bottom-left-radius:.3rem;border-bottom-right-radius:.3rem }
+.ssd-range-cal-pop .react-datepicker__year-option:hover, .ssd-range-cal-pop .react-datepicker__month-option:hover { background-color:#ccc }
+/* 选中项前面的 ✓ 原生是「绝对定位在选项左侧 15px」。这条也在 DateInput chunk 里，
+   发现页（没加载该 chunk）会退化成行内、紧贴文字左侧，所以必须自己补一份。
+   特异性 (0,2,0)：与 chunk 里那条 (0,1,0) 声明相同，谁先谁后都不影响。 */
+.ssd-range-cal-pop .react-datepicker__year-option--selected,
+.ssd-range-cal-pop .react-datepicker__month-option--selected { position:absolute;left:15px }
+/* 状态色也从原生搬（dp 页没加载 DateInput 样式块时靠这几条） */
+.ssd-range-cal-pop .react-datepicker__day--selected { border-radius:.3rem;background-color:#216ba5;color:#fff }
+.ssd-range-cal-pop .react-datepicker__day--selected:hover { background-color:#1d5d90 }
+
+
 /* Partial-failure notice above the result count */
 .ssd-notice-bar {
   display: flex;
@@ -413,7 +719,7 @@
   padding: 6px 8px;
   cursor: pointer;
 }
-.ssd-find-main:hover { background: rgba(128, 128, 128, 0.09); }
+.ssd-find-main:hover { background: var(--sx-ui2); }
 .ssd-find-item.is-open .ssd-find-main { background: transparent; }
 /* Triangle caret: down when collapsed, up (rotated) when expanded */
 .ssd-find-caret {
@@ -550,7 +856,7 @@
   cursor: pointer;
   transition: background 0.15s;
 }
-.ssd-find-photo-nav:hover:not(:disabled) { background: rgba(128, 128, 128, 0.18); }
+.ssd-find-photo-nav:hover:not(:disabled) { background: var(--sx-ui2); }
 .ssd-find-photo-nav:disabled { opacity: 0.3; cursor: default; }
 
 .ssd-find-detail-col {
@@ -649,6 +955,10 @@
   right: 6px;
   font-size: 10.5px;
   line-height: 1.2;
+  /* 宿主全局把字距压到 -0.04em，10.5px 下「1:21:34」的冒号只剩 1.9px、两侧各被
+     吃掉 0.42px，看着像一串连续数字。这里还原成正常字距（实测冒号 1.9 → 2.3px，
+     整串宽 29.9 → 32.9px，右对齐不受影响）。用户 2026-11-15。 */
+  letter-spacing: normal;
 }
 .ssd-dp-page .ssd-card-grid .scene-specs-overlay .overlay-duration,
 .ssd-dp-modal-scenes .ssd-card-grid .scene-specs-overlay .overlay-duration {
@@ -706,16 +1016,54 @@
   max-width: 100%;
 }
 
-/* 工作室角标（原生 .studio-overlay）—— 隐藏 / 右上（默认）/ 左上（用户 2026-10-28）。
-   盒子是 shrink-to-fit 绝对定位（max-width 40%），换到左上要把 right 让出来：
-   一旦 left 与 right 同时有值且 width:auto，盒子会被拉成整行宽。其三档内缩
+/* 工作室角标（原生 .studio-overlay）—— 隐藏 / 右上（默认）/ 左上 / 左下（用户 2026-10-28、11-15）。
+   盒子是 shrink-to-fit 绝对定位（max-width 40%），换到左边要把 right 让出来、
+   换到底部要把 top 让出来：一旦 left 与 right 同时有值且 width:auto，盒子会被
+   拉成整行宽；top 与 bottom 同时有值时高度同理被撑满。其三档内缩
    （6 / 大档 8 / ≤480 4px）跟随各自的原生贴边规则，见下面各处。 */
 .ssd-dp-page[data-studio-badge="none"] .studio-overlay,
-.ssd-dp-modal-scenes[data-studio-badge="none"] .studio-overlay { display: none; }
+.ssd-dp-modal-scenes[data-studio-badge="none"] .studio-overlay {
+  /* 加 important：主题与其它插件也会写 `.grid-card .studio-overlay { display: flex }`
+     这类可见性规则（实测 Flexoki 就有），隐藏必须是这个开关的最终话事人。 */
+  display: none !important;
+}
+/* 名字最多两行，超出省略号（用户 2026-11-15）。行数截断必须落在真正装文字的元素上：
+   原生把名字包在 inline-block 的 <a> 里，父 div 只有一个原子子盒，clamp 不到内部的行。
+   两处都写，卡片有没有那层 <a> 都截得住。
+   高度也得放回自动：原生 `height:10%` 是单行的高度，配合下面的 overflow:hidden 会把
+   第二行直接裁掉（省略号都看不到）；左下还需要它来自下而上长高，不然溢出封面。
+   `:not(none)` 不能省：clamp 要 `display: -webkit-box`，与上面那条同特异性、位置在后，
+   会盖掉「隐藏」（v2.8.3 就是这样让隐藏失效的）。 */
+.ssd-dp-page:not([data-studio-badge="none"]) .ssd-card-grid .studio-overlay,
+.ssd-dp-modal-scenes:not([data-studio-badge="none"]) .ssd-card-grid .studio-overlay,
+.ssd-dp-page .ssd-card-grid .studio-overlay > a,
+.ssd-dp-modal-scenes .ssd-card-grid .studio-overlay > a {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  height: auto;
+  overflow: hidden;
+}
 .ssd-dp-page[data-studio-badge="tl"] .ssd-card-grid .studio-overlay,
 .ssd-dp-modal-scenes[data-studio-badge="tl"] .ssd-card-grid .studio-overlay {
   left: 6px;
   right: auto;
+  text-align: left;
+}
+.ssd-dp-page[data-studio-badge="bl"] .ssd-card-grid .studio-overlay,
+.ssd-dp-modal-scenes[data-studio-badge="bl"] .ssd-card-grid .studio-overlay {
+  top: auto;
+  bottom: 6px;
+  left: 6px;
+  right: auto;
+  text-align: left;
+}
+/* 左侧两档还要管住 <a> 自己的右对齐（原生 `.studio-overlay a{text-align:right}`），
+   否则两行名字在左角里右参差；没那层 <a> 的卡走上面的 text-align:left。 */
+.ssd-dp-page[data-studio-badge="tl"] .ssd-card-grid .studio-overlay > a,
+.ssd-dp-modal-scenes[data-studio-badge="tl"] .ssd-card-grid .studio-overlay > a,
+.ssd-dp-page[data-studio-badge="bl"] .ssd-card-grid .studio-overlay > a,
+.ssd-dp-modal-scenes[data-studio-badge="bl"] .ssd-card-grid .studio-overlay > a {
   text-align: left;
 }
 
@@ -751,9 +1099,16 @@
 .ssd-dp-modal-scenes[data-csize="2"] .ssd-card-grid .scene-specs-overlay .overlay-duration {
   font-size: 14px;
 }
-/* 左上 + 大档：贴边跟到 8px（多一个属性选择器，压过上面等特异性的 right: 8px） */
+/* 左上 + 大档：贴边跟到 8px（多一个属性选择器，压过上面等特异性的 top/right: 8px） */
 .ssd-dp-page[data-csize="2"][data-studio-badge="tl"] .ssd-card-grid .studio-overlay,
 .ssd-dp-modal-scenes[data-csize="2"][data-studio-badge="tl"] .ssd-card-grid .studio-overlay {
+  left: 8px;
+  right: auto;
+}
+.ssd-dp-page[data-csize="2"][data-studio-badge="bl"] .ssd-card-grid .studio-overlay,
+.ssd-dp-modal-scenes[data-csize="2"][data-studio-badge="bl"] .ssd-card-grid .studio-overlay {
+  top: auto;
+  bottom: 8px;
   left: 8px;
   right: auto;
 }
@@ -820,28 +1175,113 @@
   pointer-events: none;
 }
 
+/* ── 徽章浮窗 ──────────────────────────────────────────────────────────────
+   原生把徽章文字包在 <a> 里（padding 2px 6px），我们直接放在 span 上，
+   补上同样的内边距才能得到 83.8×20 的尺寸（用户 2026-11-13）。
+   底色/描边/文字原先吃的是 Stash 自己的 .popover 与 .badge-secondary —— 固定
+   蓝灰 #34455E + 浅灰胶囊，换什么主题都是这一套（用户 2026-11-30 报「浮窗没
+   跟主题」）。这里改由 --sx-* 供给；尖尖的颜色是 JS 从浮窗计算样式里读的，
+   会跟着变。 */
+/* !important：Sticky 等主题对 .popover.hover-popover-content 自己也下了
+   `background: var(--surface-solid) !important`（它给原生浮窗的底色），
+   不加同级 !important 会被整条盖掉。三处取 --sx-ui / --sx-ui3 / --sx-tx，
+   与自家 .ssd-modal、.ssd-imp 同一档面板面。 */
+.popover.hover-popover-content {
+  background: var(--sx-ui) !important;
+  border: 1px solid var(--sx-ui3) !important;
+  color: var(--sx-tx) !important;
+  box-shadow: var(--sx-float) !important;
+}
+/* 徽章仍是 20px 高（原生 83.8×20）：底色靠 --sx-ui2 与面板色拉差，不再加描边，
+   描边会把高多顶 2px（用户要像素级对齐原生）。 */
+.popover.hover-popover-content .tag-item {
+  padding: 2px 6px;
+  background: var(--sx-ui2);
+  border-color: transparent;
+  color: var(--sx-tx1b);
+  box-shadow: none;
+  text-shadow: none;
+}
+/* 浮窗是只读的，但徽章本身带 .tag-link，原生会给 hover 反馈；保留但同样走主题 */
+.popover.hover-popover-content .tag-item:hover {
+  background: var(--sx-ui3);
+  color: var(--sx-tx);
+}
+
+/* 尖尖：外层画描边、内层画填充；内层底边再往下 2px 压过浮窗顶边框，
+   否则衔接处会露出一条横线。 */
+.hover-popover-content .ssd-hover-arrow {
+  position: absolute;
+  top: -8px;
+  /* 必须压过浮窗自己的边框：同层时边框会盖在三角上 */
+  z-index: 1;
+  width: 18px;
+  height: 7px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+/* 父元素不能加 clip-path，否则会把内层的下探部分裁在边框上方 */
+.hover-popover-content .ssd-hover-arrow::before,
+.hover-popover-content .ssd-hover-arrow::after {
+  content: "";
+  position: absolute;
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+}
+.hover-popover-content .ssd-hover-arrow::before {
+  inset: 0;
+  background: var(--ssd-pop-line);
+}
+.hover-popover-content .ssd-hover-arrow::after {
+  top: 1px;
+  left: 1px;
+  right: 1px;
+  bottom: -2px;
+  background: var(--ssd-pop-bg);
+}
+
 /* ── Refract theme compatibility ───────────────────────────────────────────
    Refract (body.stash-liquid-glass) hides the native popover row on scene
    cards (.card-popovers + sibling hr, display:none !important) because it
    injects its own performer circles / tag badge — but its JS only touches
    cards with an <a href="/scenes/..."> link, which our div+onclick cards
-   lack. Restore the badges with higher specificity (5 classes beat
+   lack. Restore the badges with higher specificity (4 classes beat
    Refract's body+3 classes). */
-.ssd-card-grid .scene-card.ssd-scene-card .card-section .card-popovers {
+.ssd-card-grid .scene-card.ssd-scene-card > .card-popovers {
   display: flex !important;
 }
-.ssd-card-grid .scene-card.ssd-scene-card .card-section hr {
+.ssd-card-grid .scene-card.ssd-scene-card > hr {
   display: block !important;
 }
 
 /* ─── Pager ──────────────────────────────────────────────────────────────── */
 
+/* 吸底翻页条：位置与行为对齐 Stash 原生 .pagination-footer-container。
+   外层只吸底、放行点击（透明区域不挡卡片），按钮组才接事件；
+   移动端 bottom 由 JS 按底部 tab 栏实测高度写入 --ssd-pager-offset。
+   容器背景透明，实心条由紧贴的实色按钮拼成（原生同款，按钮间距 -1px 无缝）；
+   投影也照抄原生 .pagination-footer .pagination。 */
 .ssd-pager {
+  position: sticky;
+  bottom: var(--ssd-pager-offset, 0px);
+  z-index: 10;
   display: flex;
-  align-items: center;
   justify-content: center;
   margin-top: 16px;
-  padding: 12px 0;
+  padding: 8px 0 12px;
+  pointer-events: none;
+}
+.ssd-pager > .pagination {
+  pointer-events: auto;
+  width: fit-content;
+  margin: 0 auto;
+  box-shadow: 0 8px 10px 2px rgba(0, 0, 0, 0.3);
+}
+/* 照抄原生 `.pagination-footer .pagination .btn:disabled`：禁用键只把文字调灰，
+   不降整体透明度 —— Bootstrap 默认的 opacity .65 会连按钮底色一起变透，
+   压在封面图上就透出底图（原生是实心）。 */
+.ssd-pager .pagination .btn:disabled {
+  color: #888;
+  opacity: 1;
 }
 
 /* Native .page-count's padding ("5.25px 5px 5.25px 15px") plus Stash's own
@@ -853,7 +1293,7 @@
   padding-right: 10.5px;
 }
 
-/* ─── Modal (dark theme — performerMerge pattern) ────────────────────────── */
+/* ─── Modal（结构照 performerMerge，配色走 --sx-* token）──────────────────── */
 
 .ssd-modal-overlay {
   position: fixed !important;
@@ -878,29 +1318,19 @@
   max-height: calc(100dvh - 60px) !important;
   overflow: hidden !important;
   margin: auto 0 !important;
-  background: var(--ssd-modal-bg) !important;
+  background: var(--sx-ui) !important;
   border-radius: 8px !important;
-  color: var(--ssd-modal-text) !important;
+  color: var(--sx-tx) !important;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6) !important;
-  /* 弹窗挂在 body 上，不在 .ssd-dp-page 里。discover.js 的 suiteTheme() 注入
-     scope 已含 .ssd-modal（同特异性，注入的 <style> 在 head 末尾 → 会覆盖这
-     里），所以下面只是「发现页没启用 / 首帧注入还没跑」时的兜底：值取 flexoki
-     暗色，与弹窗自身的深色底一致，不至于按钮掉成透明或黑字。 */
-  --sx-ui: #282726;
-  --sx-ui2: #343331;
-  --sx-ui3: #403E3C;
-  --sx-edge: #48463F;
-  --sx-tx: #CECDC3;
-  --sx-tx2: #878580;
-  --sx-hi: #E6E4D9;
-  --sx-acc: #DA702C;
-  --sx-acc-d: #BC5215;
-  --sx-acc-tx: #100F0F;
-  --sx-gr: #879A39;
-  --sx-re: #D14D41;
-  --sx-re-d: #AF3029;
-  --sx-re-tx: #E8705F;
+  /* 弹窗挂在 body 上。主题 token 由主模块注入到 :root（2026-11-30 起），
+     这里只做「弹窗内部一律取 --ssd-modal-*」的映射；**不再在这里声明
+     --sx-\* 的具体值** —— 元素上的声明会压过继承来的 :root 值，弹窗就会
+     永远停在 flexoki 兜底橙色（见文件头 :root 兜底段的注释）。 */
+  --ssd-modal-bg: var(--sx-ui);
+  --ssd-modal-border: var(--sx-ui3);
+  --ssd-modal-text: var(--sx-tx);
+  --ssd-modal-muted: var(--sx-tx2);
 }
 /* 内容内层滚动：关闭按钮悬浮在弹窗右上角，不随内容滚出视野
    （与 .ssd-dp-modal-body 同构 — 用户 2026-10-27） */
@@ -921,19 +1351,27 @@
   z-index: 10;
   width: 34px;
   height: 34px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid var(--sx-edge);
   border-radius: 4px;
-  background: rgba(20, 20, 20, 0.7);
-  color: #fff;
-  font-size: 20px;
-  line-height: 1;
+  background: var(--sx-ui3);
+  color: var(--sx-tx);
+  /* 叉号用 SVG（见 buildModal）：`&times;` 的墨迹中心比 34px 按钮中心低 3px，
+     而且 UA 默认 padding 1px 6px 会把文字可用宽度吃掉（2026-11-30 实测
+     按钮中心 57 / 墨迹中心 60）。SVG + padding:0 才是像素级居中。 */
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.15s, color 0.15s;
+  /* 只有这一颗压在半透明封面上的关闭钮降透明度（用户 2026-11-30）；
+     设置页 / 外部演员 / 入库预览的关闭钮保持全实心。hover 时回到 1，指过去看得清。 */
+  opacity: 0.7;
+  transition: background 0.15s, color 0.15s, opacity 0.15s;
 }
-.ssd-modal-close:hover { background: var(--ssd-danger); color: #fff; }
+.ssd-modal-close svg { width: 14px; height: 14px; display: block; pointer-events: none; }
+.ssd-modal-close:hover { background: var(--sx-re); color: #fff; opacity: 1; }
 
 /* ─── 场景翻页：两侧悬浮箭头 + 底部一行提示（用户 2026-11-01）─────────────
    箭头挂在 .ssd-modal 上（不是滚动容器），滚详情时不跟着跑；半透明是为了
@@ -1093,7 +1531,7 @@
 .ssd-carousel-shots:hover:not(:disabled) { background: rgba(0, 0, 0, 0.85); }
 .ssd-carousel-shots:disabled { cursor: default; opacity: 0.72; }
 
-/* ─── Modal sections (dividers — performerMerge pattern) ─────────────────── */
+/* ─── Modal sections (dividers — 结构照 performerMerge) ───────────────────── */
 
 .ssd-modal-section {
   padding: 16px 20px;
@@ -1125,17 +1563,24 @@
 .ssd-dp-bico { display: inline-flex; align-items: center; }
 .ssd-dp-bico-trail { margin-left: -1px; }
 
-/* Meta grid */
+/* Meta grid：全宽一行排 6 个（番号/发行/制作/时长/导演/工作室/来源最多 7 个，
+   多的自动换行）。窄屏按档位减列。 */
 .ssd-meta-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 8px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  /* 字段格不再是 .ssd-dg，接不上「.ssd-dg + .ssd-dg」那条间距，自己补一份，
+     否则和下面的演员组贴在一起（用户 2026-11-30 反馈） */
+  margin-bottom: 8px;
 }
+/* 每个字段自己一个小框（用户 2026-11-30）：底色比弹窗再深一档（--sx-bg2），
+   字段之间靠框分界，不再套一层大包围。 */
 .ssd-meta-item {
-  background: #1a1a1a;
-  border-radius: 4px;
-  padding: 6px 10px;
+  min-width: 0;
+  padding: 5px 7px 6px;
+  border: 1px solid var(--sx-ui3);
+  border-radius: 6px;
+  background: var(--sx-bg2);
 }
 .ssd-meta-label {
   font-size: 10px;
@@ -1164,16 +1609,23 @@
   color: #35c46f;
 }
 
-/* Detail rows */
-.ssd-detail-row {
-  font-size: 13px;
-  margin-bottom: 8px;
-  line-height: 1.5;
+/* 详情分组：一组一个描边框（用户 2026-11-30）。组标题单独一行，组内不再画
+   分隔线 —— 框本身就是分界，五行小字上下都留白读起来才不挤。 */
+.ssd-dg {
+  padding: 9px 11px 10px;
+  /* 底色用 ui2 的话，边框（ui3）和底只差两级，框线基本看不见 —— 所以不铺底、
+     只画一圈 ui3 的框，靠弹窗底色做留白（用户 2026-11-30 实测后定） */
+  border: 1px solid var(--sx-ui3);
+  border-radius: 8px;
 }
-.ssd-detail-label {
-  color: var(--ssd-modal-muted);
+.ssd-dg + .ssd-dg { margin-top: 8px; }
+.ssd-dg-label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 11px;
   font-weight: 600;
-  margin-right: 6px;
+  letter-spacing: 0.3px;
+  color: var(--sx-tx2);
 }
 .ssd-detail-link {
   color: var(--ssd-primary);
@@ -1189,7 +1641,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 4px;
 }
 .ssd-pill {
   display: inline-flex;
@@ -1216,15 +1667,21 @@
 /* 演员名按性别上色（论坛建议②，用户 2026-11-05 决定原样采纳他给的三个色值，
    不再加深）：女 #ff69b4、男 #4169E1、跨性别 #dda0dd（跨女/跨男共用，他的方案
    只有一档）。白字对比度 2.65 / 4.85 / 2.07，靠 .ssd-btn 的 text-shadow 撑可读性
-   —— 用户已确认截图中观感可接受。没拿到 gender 时落回 --ssd-info 的蓝。 */
+   —— 用户已确认截图中观感可接受。
+   2026-11-28：未知不再回落 --ssd-info 蓝（和「男」撞色），改灰 #6c757d；
+   同时补非二元一档 #20c997（stash-box 有 NON_BINARY 枚举，原先也落蓝）。 */
 .ssd-pill-performer.pf-f { background: #ff69b4; }
 .ssd-pill-performer.pf-m { background: #4169e1; }
 .ssd-pill-performer.pf-tf,
 .ssd-pill-performer.pf-tm { background: #dda0dd; }
+.ssd-pill-performer.pf-nb { background: #20c997; }
+.ssd-pill-performer.pf-u { background: #6c757d; }
 .ssd-pill-performer.pf-f:hover:not(:disabled) { background: #e05c9e; }
 .ssd-pill-performer.pf-m:hover:not(:disabled) { background: #3454be; }
 .ssd-pill-performer.pf-tf:hover:not(:disabled),
 .ssd-pill-performer.pf-tm:hover:not(:disabled) { background: #c28dc2; }
+.ssd-pill-performer.pf-nb:hover:not(:disabled) { background: #17a589; }
+.ssd-pill-performer.pf-u:hover:not(:disabled) { background: #5a6268; }
 .ssd-pill-text {
   min-width: 0;
   overflow: hidden;
@@ -1237,9 +1694,58 @@
   font-size: 13px;
   color: var(--ssd-modal-text);
   line-height: 1.7;
-  margin-top: 6px;
   white-space: pre-wrap;
 }
+
+/* ─── 简介折叠（用户 2026-11-30）：默认 5 行，超出才给按钮 ────────────────
+   max-height 用 em 算：13px × 1.7 行高 × 5 行 = 110.5px，换字号自动跟着走。 */
+.ssd-syn-clip {
+  position: relative;
+  /* 定 13px 再按 em 算：8.5em = 5 × 1.7 行高 = 110.5px。不写死 px 是为了
+     跟 .ssd-synopsis-text 的字号/行高保持同一口径 */
+  font-size: 13px;
+  max-height: 8.5em;
+  overflow: hidden;
+}
+.ssd-syn-clip.is-open { max-height: none; }
+/* 内容本来就不满 5 行时，JS 会给它加 is-fit 并摘掉按钮 —— 渐变也必须一起撤，
+   否则正文末尾白挨一道压暗（用户 2026-11-30 反馈） */
+.ssd-syn-clip:not(.is-open):not(.is-fit)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 34px;
+  background: linear-gradient(to bottom, transparent, var(--sx-ui));
+  pointer-events: none;
+}
+.ssd-syn-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  height: 32px;
+  margin-top: 8px;
+  padding: 0;
+  border: 1px solid var(--sx-ui3);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sx-tx);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.ssd-syn-toggle:hover {
+  background: var(--sx-ui2);
+  border-color: var(--sx-edge);
+  color: var(--sx-hi);
+}
+.ssd-syn-toggle svg { width: 13px; height: 13px; transition: transform 0.18s; }
+.ssd-syn-toggle.is-open svg { transform: rotate(180deg); }
 
 /* ─── Search section ─────────────────────────────────────────────────────── */
 
@@ -1502,7 +2008,7 @@
 /* ─── Responsive ─────────────────────────────────────────────────────────── */
 
 @media (max-width: 640px) {
-  .ssd-meta-grid { grid-template-columns: repeat(2, 1fr); }
+  .ssd-meta-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ssd-find-detail { flex-direction: column; }
   .ssd-search-item {
     flex-direction: column;
@@ -1521,6 +2027,8 @@
     max-height: 100dvh !important;
   }
   .ssd-carousel-hero { max-height: 280px; }
+  /* 字段格窄屏两列（6 列在 390 宽下每个只剩 50px，值全部省略号） */
+  .ssd-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* 窄屏：按可见按钮数分列（数目由 syncActCols() 写到 data-n）。4 颗（javstash）
      走 2×2；5 颗（stashdb 多一颗 Whisparr）挤成 2 列就是 3 行，太高 —— 改 3+2：
      6 列网格里前 3 颗各占 2 列、后 2 颗各占 3 列，两行都刚好铺满，中英文都不破。 */
@@ -1549,8 +2057,8 @@
 
 /* ══════════════════════════════════════════════════════════════════════════
  * discover.js — "发现"导航页（.ssd-dp-* 前缀）
- * 主题跟随：颜色一律走 --sx-* token（discover.js 的 suiteTheme() 运行时从
- * 页面采样派生并写入 .ssd-dp-page/.ssd-nav-item scope），换主题自动重算；
+ * 主题跟随：颜色一律走 --sx-* token，由主模块（stashDiscover.js 的 suiteTheme()）
+ * 采样派生后统一挂在 :root，全站一处生产、处处继承，换主题自动重算；
  * 阴影 alpha 用 --sx-k、方案用 --sx-scheme。卡片类复用 Stash 原生
  * .scene-card/.grid-card/.performer-card/.studio-card（设计文档 §7，硬性要求）。
  * 自绘布局遵守 §7.2：窄屏无冲突/截断/重叠，flex-wrap 自动换行。
@@ -1863,6 +2371,8 @@
   font-weight: 650;
   color: var(--sx-hi);
   display: inline-flex;
+  /* 刷新图标的转圈图案用绝对定位盖在原图标上，需要这个参照 */
+  position: relative;
   /* 基线对齐而不是居中：标题右侧还有「0 位演员 · 回看 30 天」这类小字，
      只有按文字基线对齐才看着是一行（用户 2026-10-27 反馈错位）。 */
   align-items: baseline;
@@ -1870,18 +2380,70 @@
   margin: 0;
 }
 
-.ssd-dp-sec-title svg { width: 1em; height: 1em; color: var(--sx-acc); align-self: center; }
+.ssd-dp-sec-title svg {
+  width: 1em; height: 1em; align-self: center;
+  color: var(--ssd-mod-c, var(--sx-acc));
+  transition: opacity .18s;
+}
+
+/* 模块刷新中：原图标淡出，同位置换成模块色的散射条纹圈（用户 2026-11-15）。
+   条纹用 repeating-conic 叠 mask 裁成环 —— 12 段由亮到淡，转起来就是加载圈，
+   不用额外图标资源，颜色直接吃上面的 --ssd-mod-c。 */
+.ssd-dp-sec-title::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 50%;
+  width: 1em; height: 1em;
+  margin-top: -0.5em;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 0deg,
+    var(--ssd-mod-c, var(--sx-acc)) 0deg 8deg,
+    color-mix(in srgb, var(--ssd-mod-c, var(--sx-acc)) 30%, transparent) 10deg 22deg,
+    transparent 24deg 30deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent 58%, #000 59%);
+  mask: radial-gradient(farthest-side, transparent 58%, #000 59%);
+  transition: opacity .18s;
+}
+.ssd-dp-sec.is-busy .ssd-dp-sec-title::before {
+  opacity: 1;
+  animation: ssd-mod-spin .8s linear infinite;
+}
+.ssd-dp-sec.is-busy .ssd-dp-sec-title svg { opacity: 0; }
+@keyframes ssd-mod-spin { to { transform: rotate(360deg); } }
 
 /* ─── 总览模块标题图标配色（用户 2026-10-27）─────────────────────────────
    与主 tab 图标同一套色相，扫读时「关注/最新/热门」在页面上下能对应起来。
    同样与 --sx-tx1b mixed 一次，深浅主题自动适配，不写死亮度。
-   「即将发布」无对应 tab，取唯一剩余的蓝（未来感），与热门橙拉开距离。 */
-.ssd-dp-sec[data-mod="actors"] .ssd-dp-sec-title svg     { color: color-mix(in srgb, #f472b6 78%, var(--sx-tx1b)); }
-.ssd-dp-sec[data-mod="latest"] .ssd-dp-sec-title svg     { color: color-mix(in srgb, #34d399 78%, var(--sx-tx1b)); }
-.ssd-dp-sec[data-mod="trending"] .ssd-dp-sec-title svg   { color: color-mix(in srgb, #fb923c 78%, var(--sx-tx1b)); }
-.ssd-dp-sec[data-mod="preview"] .ssd-dp-sec-title svg    { color: color-mix(in srgb, #60a5fa 78%, var(--sx-tx1b)); }
-.ssd-dp-sec[data-mod="studios"] .ssd-dp-sec-title svg    { color: color-mix(in srgb, #22d3ee 78%, var(--sx-tx1b)); }
-.ssd-dp-sec[data-mod="performers"] .ssd-dp-sec-title svg { color: color-mix(in srgb, #a78bfa 78%, var(--sx-tx1b)); }
+   「即将发布」无对应 tab，取唯一剩余的蓝（未来感），与热门橙拉开距离。
+   定义成变量：原图标（svg）和刷新用的转圈图案（::before）共用同一色。 */
+.ssd-dp-sec[data-mod="actors"]     { --ssd-mod-c: color-mix(in srgb, #f472b6 78%, var(--sx-tx1b)); }
+.ssd-dp-sec[data-mod="latest"]     { --ssd-mod-c: color-mix(in srgb, #34d399 78%, var(--sx-tx1b)); }
+.ssd-dp-sec[data-mod="trending"]   { --ssd-mod-c: color-mix(in srgb, #fb923c 78%, var(--sx-tx1b)); }
+.ssd-dp-sec[data-mod="preview"]    { --ssd-mod-c: color-mix(in srgb, #60a5fa 78%, var(--sx-tx1b)); }
+.ssd-dp-sec[data-mod="studios"]    { --ssd-mod-c: color-mix(in srgb, #22d3ee 78%, var(--sx-tx1b)); }
+.ssd-dp-sec[data-mod="performers"] { --ssd-mod-c: color-mix(in srgb, #a78bfa 78%, var(--sx-tx1b)); }
+
+/* 刷新中：本模块的卡片降到半透明（标题行不降，图标在那转）。
+   数据集落地时整块重建 → 新元素没有 is-busy，同时挂 ssd-sec-brighten 淡入回来。 */
+.ssd-dp-sec.is-busy > *:not(.ssd-dp-sec-head) { opacity: .5; }
+/* 刷新失败、显示旧数据：同样压暗，但不带转圈（is-busy 的图标只表示加载中） */
+.ssd-dp-sec.is-stale > *:not(.ssd-dp-sec-head) { opacity: .5; }
+@keyframes ssd-sec-brighten { from { opacity: .5; } }
+.ssd-dp-sec.ssd-sec-brighten > *:not(.ssd-dp-sec-head) { animation: ssd-sec-brighten .22s ease-out; }
+/* 钻取视图没有模块头，刷新中整片降暗 */
+.ssd-dp-content.is-refreshing > * { opacity: .5; transition: opacity .2s; }
+/* 刷新失败、正在显示旧数据：保持和「刷新中」一样的降暗，直到成功或重开页面
+   （用户 2026-12-02：失败后卡片一直是灰的才算说清楚这屏不是最新的） */
+.ssd-dp-content.is-stale > * { opacity: .5; }
+.ssd-dp-updated.is-fail { color: var(--sx-re-tx); }
+.ssd-dp-updated.is-soft { color: var(--sx-tx3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ssd-dp-sec.is-busy .ssd-dp-sec-title::before { animation: none; }
+  .ssd-dp-sec.ssd-sec-brighten > *:not(.ssd-dp-sec-head) { animation: none; }
+}
 
 .ssd-dp-sec-count { font-size: 12px; color: var(--sx-tx2); }
 
@@ -2019,12 +2581,18 @@
 
 .ssd-nav-item { position: relative; }
 
-.ssd-nav-item .ssd-nav-badge {
+.ssd-nav-item .ssd-navdot {
   position: absolute;
   /* 左上角（用户 2026-10-27）：右上角与「发现」文字重叠 10px，左上角是空位，
      压到 logo 一点无妨。 */
   top: 2px;
   left: 2px;
+  /* 宽度只由内容决定。类名不带 badge 是刻意的：主题常按 [class*="badge"]
+     给导航角标补 right 定位，absolute 上 left+right 同时有值就会按两边撑开，
+     15px 的数字被拉成横杠（sticky 实测 15 → 65）。width:max-content 是第二道保险，
+     真被外部规则命中时也还能把宽度压回内容宽。 */
+  width: max-content;
+  right: auto;
   z-index: 2;
   min-width: 15px;
   height: 15px;
@@ -2040,16 +2608,39 @@
   box-shadow: 0 0 5px rgba(0, 0, 0, calc(0.5 * var(--sx-k)));
 }
 
+/* 数字走 ::after + attr()：元素本身没有文字，主题算导航页名时不会把 "5" 混进去 */
+.ssd-nav-item .ssd-navdot::after { content: attr(data-n); }
+
+/* 导航项被主题接管（sticky 的 .sticky-tab 底栏 / .sticky-more 面板）时，
+   位置、字号、transform 全交给主题，我们只保留尺寸下限。
+   三个方向都必须放行 —— 只放 left 不够，width:max-content 会把主题的 right 压掉。 */
+.ssd-nav-item .ssd-navdot[data-nav] {
+  left: auto;
+  right: auto;
+  width: auto;
+}
+
 /* ─── P4 视图实现（设计 §3/§7/§8；设计原型移植 + 扩展）── */
 
 /* 工具栏（§3.1.3 贯穿所有视图；搜索框限宽 — 用户 2026-10-23 确认）
    限宽 300→280：iPad mini（768）单行放下全部控件时搜索框只剩约 195px，
    基准再小一点能让 800 级宽度少挤掉一些，也让宽屏不再占 300（用户 2026-10-28）*/
-.ssd-dp-toolbar .grow {
+/* 搜索框 + 清空按钮同一层：flex 宽度挂在 wrapper 上，input 撑满这一层。
+   清空按钮绝对定位到框内右侧（用户 2026-11-29）。 */
+.ssd-dp-searchwrap {
+  position: relative;
+  display: flex;
+  align-items: center;
   flex: 0 1 280px;
   min-width: 180px;
   max-width: 280px;
-  padding: 7px 12px;
+}
+.ssd-dp-toolbar .grow {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  /* 右侧留出清空按钮的位置：22 按钮 + 5 边距 + 5 空隙 */
+  padding: 7px 32px 7px 12px;
   border: 1px solid var(--sx-ui3);
   border-radius: 8px;
   background: var(--sx-ui);
@@ -2058,8 +2649,47 @@
   outline: none;
   transition: border-color 0.15s;
 }
+/* 原生那颗小灰叉只在聚焦/悬停时露面，失焦就消失 —— 换成自己的按钮 */
+.ssd-dp-toolbar .grow::-webkit-search-cancel-button,
+.ssd-dp-toolbar .grow::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
 .ssd-dp-toolbar .grow:focus { border-color: var(--sx-acc); }
 .ssd-dp-toolbar .grow::placeholder { color: var(--sx-tx3); }
+
+/* 通用清空按钮：只要框里有字就常驻（不跟焦点走），带底色、圆底。
+   非发现页（原生演员页的标签面板）也用它，所以主题变量都要给 fallback */
+.ssd-clear-x {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sx-ui3);
+  color: var(--sx-tx2);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.ssd-clear-x.on { display: inline-flex; }
+.ssd-clear-x:hover {
+  background: var(--sx-edge);
+  color: var(--sx-tx);
+}
+.ssd-clear-x svg { width: 12px; height: 12px; }
+/* 窄屏放大到 24：手指点 22 太小，横向只有 34 高的图标按钮那排，24 不会显突兀 */
+@media (max-width: 560px) {
+  .ssd-clear-x { width: 24px; height: 24px; right: 4px; }
+  .ssd-clear-x svg { width: 13px; height: 13px; }
+  .ssd-dp-toolbar .grow { padding-right: 34px; }
+}
 
 /* ─── 筛选行收起态（用户 2026-10-28）───────────────────────────────────────
    宽度不够时只留「搜索框 + 更多按钮」；按钮展开的控件组落到第二行。 */
@@ -2088,7 +2718,7 @@
 
 .ssd-dp-toolbar.is-collapsed { flex-wrap: wrap; }
 .ssd-dp-toolbar.is-collapsed .ssd-dp-more { display: inline-flex; }
-.ssd-dp-toolbar.is-collapsed .grow { flex: 1 1 auto; max-width: none; }
+.ssd-dp-toolbar.is-collapsed .ssd-dp-searchwrap { flex: 1 1 auto; max-width: none; }
 .ssd-dp-toolbar.is-collapsed .ssd-dp-tools { display: none; }
 .ssd-dp-toolbar.is-collapsed.is-open .ssd-dp-tools {
   display: flex;
@@ -2312,6 +2942,74 @@
 .ssd-dp-page .ssd-card-grid .scene-card { margin: 0; }
 .ssd-dp-sec > .ssd-dp-grid { width: 100%; }
 .ssd-dp-grid { margin-top: 4px; }
+
+/* 局部刷新时插在原位置的临时容器：display:contents 让新模块直接参与父级布局
+   （trimRows 要真实列数才数得对），建完就拆掉。 */
+.ssd-dp-swap { display: contents; }
+
+/* 骨架占位（总览加载态）。尺寸与真实卡一致，数据落地时模块高度不变：
+   场景卡 = 缩略图 238:138 + 文案/角标区（高度随卡档变，见下面的三个实测值）；
+   迷你卡复用 .ssd-dp-mini 盒模型（10px 内边距 + 44px 头像 = 65px）。 */
+.ssd-skel-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--sx-line2);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.ssd-skel-thumb {
+  width: 100%;
+  aspect-ratio: 238 / 138;
+  background: var(--sx-bg2);
+}
+.ssd-skel-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: var(--ssd-skel-text-h, 152px);
+  padding: 10px;
+}
+/* 文案区高度 = 真实卡整高 - 缩略图 - 边框，三档实测：
+   卡宽 176 → 224-102-2；卡宽 238 → 291-137-2；卡宽 363 → 340-210-2。
+   不跟档位走的话落差 20~40px，落地时整页会跳一下。 */
+.ssd-dp-page[data-csize="0"] { --ssd-skel-text-h: 120px; }
+.ssd-dp-page[data-csize="2"] { --ssd-skel-text-h: 128px; }
+.ssd-skel-text::before,
+.ssd-skel-text::after {
+  content: "";
+  display: block;
+  height: 11px;
+  border-radius: 4px;
+  background: var(--sx-bg2);
+}
+.ssd-skel-text::before { width: 78%; }
+.ssd-skel-text::after { width: 52%; }
+
+.ssd-dp-mini.is-skel { cursor: default; }
+.ssd-skel-ava {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--sx-bg2);
+}
+.ssd-skel-l {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.ssd-skel-l i { display: block; height: 10px; border-radius: 4px; background: var(--sx-bg2); }
+.ssd-skel-l i:first-child { width: 72%; }
+.ssd-skel-l i:last-child { width: 46%; }
+
+@keyframes ssd-skel-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+.is-skel .ssd-skel-thumb,
+.is-skel .ssd-skel-text::before,
+.is-skel .ssd-skel-text::after,
+.is-skel .ssd-skel-ava,
+.is-skel .ssd-skel-l i { animation: ssd-skel-pulse 1.7s ease-in-out infinite; }
 
 /* 迷你演员卡（§3.2 模块 1/6）*/
 .ssd-dp-grid.mini {
@@ -2550,6 +3248,20 @@
 .ssd-overlay-ignored ~ .ssd-overlay-preview { top: 2.45rem; }
 /* 列表模式下同一个标记（行里没有封面角标，挂进标题下的徽章行） */
 .ssd-row-badges > .ssd-row-ignored { background: rgba(209, 77, 65, 0.94); }
+/* K7：演员页「发现」tab 的「在库中」标签是链接（点开库里那条）。
+   角标默认 pointer-events:none；这里只给这一种放开，点它不冒泡去开场景弹窗。
+   同一角还有「已忽略」时把后者压下一行，两个都露出来（卡片里角标是
+   .video-section 的子元素，行里是 .ssd-row-badges 的子元素）。 */
+.ssd-overlay-owned.ssd-owned-link,
+.ssd-row-badges > .ssd-row-owned.ssd-owned-link { pointer-events: auto; cursor: pointer; }
+.ssd-overlay-owned.ssd-owned-link:hover,
+.ssd-row-badges > .ssd-row-owned.ssd-owned-link:hover { background: var(--sx-acc-d); }
+.ssd-tab-pane .video-section > .ssd-overlay-owned ~ .ssd-overlay-ignored,
+.ssd-tab-pane .video-section > .ssd-overlay-owned ~ .ssd-overlay-preview { top: 2.45rem; }
+.ssd-tab-pane .video-section > .ssd-overlay-owned ~ .ssd-overlay-ignored ~ .ssd-overlay-preview { top: 4.2rem; }
+/* 「把 X 编号加到库里的片」按钮：挤在日期/简介下面，小一号，别抢标题的位置 */
+.ssd-inlib-add { margin-top: 6px; font-size: 12px; padding: 2px 8px; }
+.ssd-scene-card.ssd-inlib-done { opacity: 0.55; }
 /* ⚠️ 卡片里的 `filter: blur(30px)`（封面）/ `blur(2px)`（标题、描述、工作室链接）
    不是占位残留，是 sfwswitch（社区插件「Blur NSFW images and unblur on mouse over」）
    的效果，悬停时会解到 blur(0)。**别在这里屏蔽**：v2.5.0 曾经整卡写
@@ -2632,12 +3344,28 @@
   margin: 4px 0 12px;
 }
 .ssd-dp-headrow > .ssd-dp-tabs { margin-bottom: 0; }
+/* 累计热度自己的更新时间（用户 2026-12-02）：紧贴「发行时间」下拉右侧，
+   不参与页头「更新时间」窗口；翻页靠它自己的 margin-left:auto 贴最右。 */
+.ssd-dp-subtime {
+  font-size: 12px;
+  color: var(--sx-tx3);
+  white-space: nowrap;
+}
 .ssd-dp-headrow-pager {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-left: auto; /* 靠右；换行后仍贴右，不与子 tab 抢位置 */
   min-width: 0;
+}
+
+/* 「已按性别偏好隐藏 N 部」（2026-11-28 起）。一行小字，压在列表上方 ——
+   不占控件位、不抢子 tab，只解释「这页为什么比平时稀」。 */
+.ssd-dp-genderhint {
+  margin: -4px 0 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--sx-tx2);
 }
 
 /* 工作室分组入口条（§8.2 进入点）。
@@ -2690,8 +3418,8 @@
 }
 .ssd-dp-btn.primary:hover {
   /* --sx-acc-d 由 derive() 生成；兜底到本色，避免任何主题下 hover 变透明发白 */
-  background: var(--sx-acc-d, var(--sx-acc));
-  border-color: var(--sx-acc-d, var(--sx-acc));
+  background: var(--sx-acc-d);
+  border-color: var(--sx-acc-d);
   color: var(--sx-acc-tx);
 }
 .ssd-dp-btn.ghost { background: transparent; }
@@ -2719,12 +3447,12 @@
   /* 半透明主色底 + 提亮的主色文字：纯 --sx-acc 在这层底上只有 3.5:1，
      深色主题下发暗（用户 2026-11-05「搜索资源」）。--sx-acc-l 由主题派生，
      换主题自动跟着变；浅色主题下就是主色本身。 */
-  color: var(--sx-acc-l, var(--sx-acc));
+  color: var(--sx-acc-l);
 }
 .ssd-dp-btn.tonal:hover {
   background: color-mix(in srgb, var(--sx-acc) 22%, transparent);
   border-color: var(--sx-acc);
-  color: var(--sx-acc-l, var(--sx-acc));
+  color: var(--sx-acc-l);
 }
 .ssd-dp-btn.tonal.danger {
   background: color-mix(in srgb, var(--sx-re) 11%, transparent);
@@ -3031,7 +3759,7 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 
 /* 忽略演员按钮（§6）：实心底（用户 2026-10-29），禁止图案用深红标示危险性，
    hover / armed(.danger) 才整块转红。 */
-.ssd-dp-banbtn .ssd-dp-banico { display: inline-flex; color: var(--sx-re-d, #af3029); }
+.ssd-dp-banbtn .ssd-dp-banico { display: inline-flex; color: var(--sx-re-d); }
 .ssd-dp-banbtn .ssd-dp-banico svg { width: 13px; height: 13px; }
 .ssd-dp-banbtn:hover:not(.danger) {
   border-color: var(--sx-re);
@@ -3053,13 +3781,13 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
    优先级要过 .ssd-dp-btn.solid(0,2,0) / .solid:hover(0,3,0) / .solid.danger(0,3,0)，
    所以用两条更长的选择器（0,3,0 与 0,4,0）。 */
 .ssd-dp-btn.solid.ssd-dp-banbtn {
-  background: var(--sx-ui3, #403e3c);
-  border-color: var(--sx-ui3, #403e3c);
-  color: var(--sx-hi, #e6e4d9);
+  background: var(--sx-ui3);
+  border-color: var(--sx-ui3);
+  color: var(--sx-hi);
 }
 .ssd-dp-btn.solid.ssd-dp-banbtn.danger {
-  background: var(--sx-re, #d14d41);
-  border-color: var(--sx-re, #d14d41);
+  background: var(--sx-re);
+  border-color: var(--sx-re);
   color: #fff;
 }
 
@@ -3130,9 +3858,9 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   padding: 7px 12px;
   border-radius: 8px;
   font-size: 12px;
-  color: var(--sx-warn-tx, var(--sx-tx2));
-  background: color-mix(in srgb, var(--sx-yel, #f59f00) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sx-yel, #f59f00) 32%, transparent);
+  color: var(--sx-ye-tx);
+  background: color-mix(in srgb, var(--sx-ye) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sx-ye) 32%, transparent);
 }
 
 /* 小卡片窄一档（用户 2026-10-29）：原来走 .ssd-card-grid 的自适应，宽屏上
@@ -3496,11 +4224,19 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   /* 深色半透明（≈70%），压在头像/封面上也能看清（用户 2026-10-27） */
   background: rgba(20, 20, 20, 0.7);
   color: #fff;
-  font-size: 22px;
-  line-height: 1;
+  /* 与场景弹窗 / 入库面板同款：SVG 叉 + flex 居中。原来是文字 &times; 配
+     font-size:22 / line-height:1，墨迹中心比 30px 按钮中心高 1~2px，看着偏上
+     （用户 2026-11-30 实测三处弹窗一致偏） */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
   cursor: pointer;
 }
-.ssd-dp-modal-close:hover { background: rgba(60, 60, 60, 0.85); color: #fff; }
+.ssd-dp-modal-close svg { width: 14px; height: 14px; display: block; pointer-events: none; }
+.ssd-dp-modal-close:hover { background: var(--sx-ui3); color: #fff; }
 .ssd-dp-modal-head { margin-bottom: 12px; padding-right: 36px; }
 .ssd-dp-modal-head .ssd-dp-extbtn { position: static; }
 .ssd-dp-modal-scenes .ssd-dp-state { padding: 18px 0; }
@@ -3644,13 +4380,48 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 }
 /* 整行只有一个按钮、左侧没有标题时贴右，与其他行的下拉/开关对齐 */
 .ssd-dp-setrow.is-end { justify-content: flex-end; }
+/* 性别偏好的图标按钮组（2026-11-28，用户要求「选项按不同性别上色」）：
+   选中态直接用演员名 pill 的同一套色值（女粉 #ff69b4 / 男蓝 #4169e1 /
+   跨性别紫 #dda0dd / 非二元青绿 #20c997），设置页和列表里的颜色能对上。
+   未选是透明底细边，跟同排的下拉、实心按钮区分开。 */
+.ssd-dp-gset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ssd-dp-gbtn {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--sx-tx2);
+  background: transparent;
+  border: 1px solid var(--sx-line);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.ssd-dp-gbtn:hover:not(:disabled) { border-color: var(--sx-tx2); color: var(--sx-tx); }
+.ssd-dp-gbtn:focus-visible { outline: 2px solid var(--sx-acc); outline-offset: 1px; }
+/* 只剩这一项时禁用（至少保留一项），但它是「选中」状态，别淡到看不清 */
+.ssd-dp-gbtn:disabled { cursor: default; opacity: 0.8; }
+.ssd-dp-gbtn.is-on { color: #fff; border-color: transparent; }
+.ssd-dp-gbtn.is-on[data-g="FEMALE"] { background: #ff69b4; }
+.ssd-dp-gbtn.is-on[data-g="MALE"] { background: #4169e1; }
+.ssd-dp-gbtn.is-on[data-g="TRANSGENDER_FEMALE"],
+.ssd-dp-gbtn.is-on[data-g="TRANSGENDER_MALE"] { background: #dda0dd; }
+.ssd-dp-gbtn.is-on[data-g="NON_BINARY"] { background: #20c997; }
 /* 设置写入失败（localStorage 配额满）的就地提示 */
 .ssd-dp-setwarn {
   font-size: 12px;
   line-height: 1.5;
-  color: var(--sx-err, #d9534f);
-  background: color-mix(in srgb, var(--sx-err, #d9534f) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sx-err, #d9534f) 35%, transparent);
+  color: var(--sx-re-tx);
+  background: color-mix(in srgb, var(--sx-re) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sx-re) 35%, transparent);
   border-radius: 6px;
   padding: 8px 10px;
   margin-bottom: 10px;
@@ -3716,7 +4487,9 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 }
 .ssd-dp-switch input:checked + .ssd-dp-switch-track::after {
   transform: translateX(18px);
-  background: var(--sx-paper);
+  /* 用强调色上的字色，而不是纸白：主题把强调色定成白（sticky 的白底深字）时，
+     纸白滑块会和白色轨道重合，开关整个糊掉（用户 2026-11-30） */
+  background: var(--sx-acc-tx);
 }
 .ssd-dp-switch input:focus-visible + .ssd-dp-switch-track {
   outline: 2px solid var(--sx-bl);
@@ -3773,9 +4546,9 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   box-sizing: border-box;
   /* 兜底色：面板挂在 body 上，主题变量由 JS 从页面根内联过来；
      万一读不到（插件还没注入 scope）也不至于透明 */
-  background: var(--sx-ui2, #343331);
-  border: 1px solid var(--sx-ui3, #403E3C);
-  color: var(--sx-tx, #cecdc3);
+  background: var(--sx-ui2);
+  border: 1px solid var(--sx-ui3);
+  color: var(--sx-tx);
   border-radius: 10px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
 }
@@ -3851,10 +4624,10 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 }
 .ssd-dp-page[data-csize="0"] .ssd-card-grid .scene-card__date,
 .ssd-dp-modal-scenes[data-csize="0"] .ssd-card-grid .scene-card__date { font-size: 11px; }
-.ssd-dp-page[data-csize="0"] .ssd-card-grid .card-section .card-popovers,
-.ssd-dp-modal-scenes[data-csize="0"] .ssd-card-grid .card-section .card-popovers { font-size: 10px; }
-.ssd-dp-page[data-csize="0"] .ssd-card-grid .card-section hr,
-.ssd-dp-modal-scenes[data-csize="0"] .ssd-card-grid .card-section hr { margin: 4px 0; }
+.ssd-dp-page[data-csize="0"] .ssd-card-grid .card-popovers,
+.ssd-dp-modal-scenes[data-csize="0"] .ssd-card-grid .card-popovers { font-size: 10px; }
+.ssd-dp-page[data-csize="0"] .ssd-card-grid .scene-card > hr,
+.ssd-dp-modal-scenes[data-csize="0"] .ssd-card-grid .scene-card > hr { margin: 4px 0; }
 .ssd-dp-page[data-csize="0"] .ssd-card-grid .card-section,
 .ssd-dp-modal-scenes[data-csize="0"] .ssd-card-grid .card-section { padding: 6px 6px 0; }
 .ssd-dp-page[data-csize="0"] .ssd-card-grid .scene-card__details,
@@ -3876,9 +4649,8 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
    发现页是自有设计，不追求 1:1 还原原生卡片；仅覆盖字号/行数/间距，
    不改类名与颜色，主题映射照常生效（用户 2026-10-27）。 */
 
-/* 481–576 段原先固定两列（minmax(230px) 会塌成单列）。改为档位变量驱动后
-   160/210 自然给 2 列、大档 300 才是 1 列，滑块在该区间也能生效，固定规则已删
-   （用户 2026-10-28）。 */
+/* 481–720 段不要固定列数：档位变量驱动时 160/210 自然给 2 列、300 才是 1 列，
+   写死 minmax 会让滑块在该区间失效（用户 2026-10-28）。 */
 
 @media (min-width: 481px) and (max-width: 720px) {
   .ssd-dp-page { padding-left: 10px; padding-right: 10px; }
@@ -3944,10 +4716,10 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   }
   .ssd-dp-page .ssd-card-grid .scene-card__date,
   .ssd-dp-modal-scenes .ssd-card-grid .scene-card__date { font-size: 11px; }
-  .ssd-dp-page .ssd-card-grid .card-section .card-popovers,
-  .ssd-dp-modal-scenes .ssd-card-grid .card-section .card-popovers { font-size: 10px; }
-  .ssd-dp-page .ssd-card-grid .card-section hr,
-  .ssd-dp-modal-scenes .ssd-card-grid .card-section hr { margin: 4px 0; }
+  .ssd-dp-page .ssd-card-grid .card-popovers,
+  .ssd-dp-modal-scenes .ssd-card-grid .card-popovers { font-size: 10px; }
+  .ssd-dp-page .ssd-card-grid .scene-card > hr,
+  .ssd-dp-modal-scenes .ssd-card-grid .scene-card > hr { margin: 4px 0; }
 
   /* 卡片内边距/角标再收一档，避免窄卡被文字撑高（用户 2026-10-27） */
   .ssd-dp-page .ssd-card-grid .card-section,
@@ -4011,6 +4783,14 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
     right: auto;
     text-align: left;
   }
+  .ssd-dp-page[data-studio-badge="bl"] .ssd-card-grid .studio-overlay,
+  .ssd-dp-modal-scenes[data-studio-badge="bl"] .ssd-card-grid .studio-overlay {
+    top: auto;
+    bottom: 4px;
+    left: 4px;
+    right: auto;
+    text-align: left;
+  }
   .ssd-dp-page .ssd-card-grid .scene-specs-overlay,
   .ssd-dp-modal-scenes .ssd-card-grid .scene-specs-overlay {
     bottom: 4px;
@@ -4040,8 +4820,10 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 }
 
 /* ─── 入库弹窗（§4：场景 / 演员共用一套）────────────────────────────────── */
-/* 深色面板（--ssd-modal-* 系），因为发现页弹层与演员页弹层都要用，
-   跟着 Stash 主题的 --sx-* 走会在浅色主题下和封面/轮播打架。 */
+/* 之前这里写的是「深色面板，故意不跟主题」，实际效果是在任何主题下都是同一块
+   灰（:root 的 --ssd-modal-* 是写死的 #2b2b2b/#444）。现在和 .ssd-modal 同构：
+   自己把 --ssd-modal-* 映射到 --sx-*（token 由主模块挂在 :root），
+   底色 / 边框 / 文字 / 输入框就都跟着主题走了（用户 2026-11-30）。 */
 
 .ssd-imp-overlay {
   position: fixed;
@@ -4055,6 +4837,10 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 }
 
 .ssd-imp {
+  --ssd-modal-bg: var(--sx-ui);
+  --ssd-modal-border: var(--sx-ui3);
+  --ssd-modal-text: var(--sx-tx);
+  --ssd-modal-muted: var(--sx-tx2);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -4089,15 +4875,21 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   right: 10px;
   width: 28px;
   height: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  /* 与场景弹窗关闭钮同一套：SVG 叉 + 主题 token（user 2026-11-30） */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--sx-edge);
   border-radius: 6px;
-  background: rgba(20, 20, 20, 0.7);
-  color: #fff;
-  font-size: 18px;
-  line-height: 1;
+  background: var(--sx-ui3);
+  color: var(--sx-tx);
+  font-size: 0;
+  line-height: 0;
   cursor: pointer;
 }
-.ssd-imp-close:hover { background: var(--ssd-danger); }
+.ssd-imp-close svg { width: 13px; height: 13px; display: block; pointer-events: none; }
+.ssd-imp-close:hover { background: var(--sx-re); color: #fff; }
 
 .ssd-imp-body {
   flex: 1 1 auto;
@@ -4111,7 +4903,7 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   margin-bottom: 10px;
   padding: 4px 6px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--sx-ui2);
 }
 
 .ssd-imp-list { display: flex; flex-direction: column; gap: 1px; }
@@ -4126,14 +4918,79 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   border-radius: 5px;
 }
 .ssd-imp-row:not(.is-locked) { cursor: pointer; }
-.ssd-imp-row:hover { background: rgba(255, 255, 255, 0.05); }
+.ssd-imp-row:hover { background: var(--sx-ui2); }
 .ssd-imp-row.is-off { opacity: 0.5; }
-.ssd-imp-row.is-locked { opacity: 0.8; }
 /* 行内控件自己处理点击：光标别显示成「整行可点」误导 */
 .ssd-imp-row .ssd-imp-input,
 .ssd-imp-row .ssd-imp-select { cursor: auto; }
-.ssd-imp-cb { margin: 0; cursor: pointer; }
+.ssd-imp-cb { margin: 0; cursor: pointer; accent-color: var(--sx-acc); }
 .ssd-imp-cb:disabled { cursor: default; }
+/* 锁定/必填行只压文字一档，勾选框交给下面的自绘外壳 */
+.ssd-imp-row.is-locked { opacity: 1; }
+.ssd-imp-row.is-locked .ssd-imp-name,
+.ssd-imp-row.is-locked .ssd-imp-val { opacity: 0.72; }
+
+/* 锁定/必填行的勾选框：自绘一格（.ssd-cbx），外观照抄原生「accent 底 + 对比色勾」，
+   只是整体 .7 —— 也就是用户要的「选中态降暗一档」。
+   为什么非自绘不可（2026-11-30 第二次返工）：原生 input 即使 disabled=false +
+   pointer-events:none，Chrome 仍会在 hover / 按下时给控件刷一层提亮，任何 CSS
+   都盖不住（截图实测三态颜色不同），只有换成自己画的格子才钉得住。
+   底色/勾色都用 token：accent 跟主题，勾用 --sx-acc-tx（浅底深勾、深底浅勾都成立，
+   sticky 的近白 accent 也不会再出现「白底白勾」）。
+   入库预览弹窗（.ssd-imp-row.is-locked）与设置页（.ssd-dp-field.is-req）共用。 */
+.ssd-cbx {
+  position: relative;
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+}
+.ssd-cbx > input[type="checkbox"] {
+  position: absolute;
+  inset: 0;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.ssd-cbx::before,
+.ssd-cbx::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.7;
+}
+.ssd-cbx::before {
+  border-radius: 3px;
+  background: var(--sx-acc);
+}
+/* 勾：拿白描边的 SVG 当 alpha 蒙版，再用 background-color 上色（SVG 里写不了 var()） */
+.ssd-cbx::after {
+  background-color: var(--sx-acc-tx);
+  -webkit-mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMiAxMiI+PHBhdGggZD0iTTIuNCA2LjRMNC44IDguOCA5LjYgMy40IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9zdmc+") center / 10px 10px no-repeat;
+  mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMiAxMiI+PHBhdGggZD0iTTIuNCA2LjRMNC44IDguOCA5LjYgMy40IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9zdmc+") center / 10px 10px no-repeat;
+}
+/* 锁定行 hover 一律不加底色（用户 2026-11-30：源编号鼠标一指就变色）。
+   .ssd-imp-row:hover 只管可勾选的行，锁定行不参与。 */
+.ssd-imp-row.is-locked:hover { background: transparent; }
+/* 设置页必填行：文字与底色也不随 hover 变 */
+.ssd-dp-field.is-req:hover,
+.ssd-dp-field.is-req:hover .ssd-dp-fieldname {
+  background: transparent;
+  color: var(--sx-tx);
+}
+
+/* 源站链接：主网址名去重后全列，容器压两行，再长由省略号收尾 */
+.ssd-imp-srcs {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+  line-height: 1.5;
+}
 .ssd-imp-name { font-size: 12.5px; }
 .ssd-imp-val {
   min-width: 0;
@@ -4145,21 +5002,21 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 .ssd-imp-input {
   width: 100%;
   padding: 4px 6px;
-  border: 1px solid #4a4a4a;
+  border: 1px solid var(--sx-ui3);
   border-radius: 4px;
-  background: #1f1f1f;
+  background: var(--sx-bg2);
   color: inherit;
   font: inherit;
   font-size: 12.5px;
   resize: vertical;
 }
-.ssd-imp-input:focus { outline: 1px solid var(--ssd-accent); border-color: var(--ssd-accent); }
+.ssd-imp-input:focus { outline: 1px solid var(--sx-acc); border-color: var(--sx-acc); }
 .ssd-imp-select {
   max-width: 100%;
   padding: 3px 6px;
-  border: 1px solid #4a4a4a;
+  border: 1px solid var(--sx-ui3);
   border-radius: 4px;
-  background: #1f1f1f;
+  background: var(--sx-bg2);
   color: inherit;
   font-size: 12.5px;
 }
@@ -4177,12 +5034,47 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   margin-bottom: 10px;
   padding: 8px 10px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--sx-ui2);
   font-size: 12.5px;
   line-height: 1.5;
 }
-.ssd-imp-state.is-ok { background: rgba(55, 178, 77, 0.16); color: #8ce99a; }
-.ssd-imp-state.is-link { background: rgba(245, 159, 0, 0.16); color: #ffd43b; }
+/* 状态条只保留语义色相（成功绿 / 待处理橙），底与字都取主题派生 token */
+.ssd-imp-state.is-ok {
+  background: color-mix(in srgb, var(--sx-gr) 18%, transparent);
+  color: var(--sx-gr-tx);
+}
+/* 演员弹窗顶部：名字做主页、源编号做次行（原来两段用 " ; " 拼一行） */
+.ssd-imp-nameid { min-width: 0; }
+.ssd-imp-nameid-main {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--sx-tx);
+  overflow-wrap: anywhere;
+}
+.ssd-imp-nameid-sub {
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--sx-tx2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* 场景弹窗副标题（品牌 · 标题）最多两行：番号标题动辄五六十字，三行会把弹窗
+   顶成一整屏，主标题反而不显眼 */
+.ssd-imp-sub {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.ssd-imp-state.is-link {
+  background: color-mix(in srgb, var(--sx-acc) 16%, transparent);
+  color: var(--sx-acc-l);
+}
 
 .ssd-imp-foot {
   display: flex;
@@ -4199,12 +5091,38 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   border-radius: 6px;
   font-size: 13px;
 }
+/* 底部两颗按钮原来走 .ssd-btn 的固定色板（主按钮是 Stash 蓝 #137cbd），
+   换成主题 token 与弹窗主按钮同一口径；浅色底上不需要文字的深色投影。
+   只过渡 background-color：基线 .ssd-btn 的 `transition: background, opacity`
+   是对 shorthand 做过渡，hover 又用 shorthand 改色，Chrome 会在每次样式重算时
+   重启过渡，观感上是「闪几下」（用户 2026-11-30 反馈）。 */
+.ssd-imp-foot .ssd-btn {
+  transition: background-color 0.12s linear, color 0.12s linear;
+}
+.ssd-imp-foot .ssd-btn-primary {
+  background-color: var(--sx-acc);
+  color: var(--sx-acc-tx);
+  text-shadow: none;
+}
+.ssd-imp-foot .ssd-btn-primary:hover:not(:disabled) {
+  /* 兜底也必须由主色派生：原来落到 --ssd-primary-hover 的固定绿 #099268，
+     在蓝/橙主题下 hover 就跳成绿色（用户 2026-11-30 报的问题） */
+  background-color: var(--sx-acc-d);
+}
+.ssd-imp-foot .ssd-btn-secondary {
+  background-color: var(--sx-ui3);
+  color: var(--sx-tx);
+  text-shadow: none;
+}
+.ssd-imp-foot .ssd-btn-secondary:hover:not(:disabled) {
+  background-color: var(--sx-edge);
+}
 .ssd-imp-err {
   flex: 1 1 auto;
   min-width: 0;
   font-size: 12px;
   line-height: 1.4;
-  color: #ff8787;
+  color: var(--sx-re-tx);
 }
 
 @media (max-width: 560px) {
@@ -4214,6 +5132,53 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 /* ─── 设置页：入库字段弹窗 ─────────────────────────────────────────────── */
 
 .ssd-dp-fields-modal { width: min(520px, 100%); }
+
+/* 入库字段弹窗的排版（2026-11-28 重做）：原来标题下面直接铺一长串复选框，
+   「必填」和「可选」只在浅灰底上分了一下，再往下三个下拉没有容器，整页读起来
+   像一张没分段的清单。现在分三张卡：必填 / 其他字段 / 关联处理。 */
+.ssd-dp-fields-sub {
+  margin: 6px 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sx-tx2);
+}
+.ssd-dp-fieldgroup {
+  margin-bottom: 12px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--sx-ui3);
+  border-radius: 8px;
+  background: var(--sx-bg2);
+}
+.ssd-dp-fieldgroup-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sx-tx2);
+}
+.ssd-dp-fieldcount {
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--sx-tx2);
+}
+/* 卡里不再叠第二层底色/内边距（必填组自己本来有一层） */
+.ssd-dp-fieldgroup .ssd-dp-fields-req {
+  margin: 0;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+}
+/* 关联处理卡里的三行下拉：卡内自带分隔线，去掉首行的上边距 */
+.ssd-dp-fieldgroup .ssd-dp-setrow { padding: 7px 0; }
+.ssd-dp-fieldgroup .ssd-dp-setrow + .ssd-dp-setrow { border-top: 1px solid var(--sx-line); }
+.ssd-dp-fieldgroup .ssd-dp-sethint { padding: 4px 0 2px; }
+/* 关联处理卡里的这句走 .sep（上一条淡线 + 行高 1.32）：卡内上下留白比通用 sep 再紧一档，
+   但上面要多留 7px 才不贴住最后一行下拉（用户 2026-11-29） */
+.ssd-dp-fieldgroup .ssd-dp-sethint.sep { padding: 7px 0 2px; }
 
 .ssd-dp-fields {
   display: grid;
@@ -4235,26 +5200,33 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   font-size: 13px;
   cursor: pointer;
 }
-.ssd-dp-field.is-req { cursor: default; opacity: 0.75; }
 .ssd-dp-field input { margin: 0; cursor: pointer; }
-.ssd-dp-field.is-req input { cursor: default; }
+.ssd-dp-field.is-req { cursor: default; }
+.ssd-dp-field.is-req .ssd-dp-fieldname { opacity: 0.72; }
+.ssd-dp-field.is-req input[type="checkbox"] { cursor: default; }
 .ssd-dp-fieldname { min-width: 0; }
 .ssd-dp-fieldtag {
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 11px;
-  color: var(--sx-text2, #888);
+  color: var(--sx-tx2);
   background: rgba(128, 128, 128, 0.16);
 }
 
+/* 底部动作行不再画分隔线（用户 2026-11-28：按钮上面多一道横线），
+   靠上方卡片的间距分开就够 */
 .ssd-dp-fieldsfoot {
   display: flex;
   gap: 8px;
+  align-items: center;
   justify-content: flex-end;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--sx-ui3, rgba(128, 128, 128, 0.2));
+  margin-top: 4px;
+}
+.ssd-dp-fieldsfoot-l {
+  display: flex;
+  gap: 8px;
+  margin-right: auto;
 }
 
 @media (max-width: 520px) {
@@ -4283,11 +5255,22 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
    未勾选项，不是尺寸问题（用户 2026-10-30）。 */
 .ssd-dp-selbtn svg { width: 15px; height: 15px; }
 .ssd-dp-selbtn:hover { color: var(--sx-hi); border-color: var(--sx-edge); }
+/* 多选态下这颗按钮改成「开关」：窄屏点开「更多」时要看得出当前就在多选里，
+   再点一次退出（用户 2026-11-29）。配色与多选栏里 × / 全选 的按下态同一套。 */
+.ssd-dp-selbtn.on {
+  color: var(--sx-hi);
+  background: color-mix(in srgb, var(--sx-acc) 22%, var(--sx-ui));
+  border-color: var(--sx-acc);
+}
 
-/* 工具栏原地变身：不新增浮层，仍是同一行。搜索框与「更多」按钮直接收掉 ——
-   多选态没有可搜的东西，多选按钮组也不该被折进面板。
-   贴顶：sticky 相对最近的滚动祖先（Stash 里是 body），上滑到顶就吸附，
-   z-index 要高于卡片里的封面/勾选圈（6）但不能碰到弹层（99999）。 */
+/* 工具栏原地变身：不新增浮层，仍是同一行。搜索框常驻（用户 2026-11-29）——
+   多选要能搜到不在当前页的条目；排序/数据源/每页/卡片大小照旧收掉，
+   它们会换掉「当前页装的是哪些片」。贴顶：sticky 相对最近的滚动祖先
+   （Stash 里是 body），上滑到顶就吸附，z-index 要高于卡片里的封面/勾选圈（6）
+   但不能碰到弹层（99999）。 */
+/* 搜索框跟多选控件算一组、整组居中（用户 2026-11-29 二次调整：原先
+   justify-content:flex-start 把搜索框甩到了最左，看着像常态工具栏的残留）。
+   视图切换是唯一还留在流外的控件 —— 桌面绝对定位到右侧，仍然右对齐。 */
 .ssd-dp-toolbar.is-selecting {
   justify-content: center;
   border-color: color-mix(in srgb, var(--sx-acc) 55%, var(--sx-line2));
@@ -4296,11 +5279,17 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   top: var(--ssd-stick-top, 0px);
   z-index: 90;
 }
-.ssd-dp-toolbar.is-selecting > input[type="search"],
+/* 搜索框跟多选组同一个居中块：240 起，最窄 120 */
+.ssd-dp-toolbar.is-selecting > .ssd-dp-searchwrap {
+  flex: 0 1 240px;
+  min-width: 120px;
+}
+/* 桌面端不需要「更多」：控件在 CSS 里已经收掉，点开也是空的；
+   窄屏由下面的媒体查询恢复（保留搜索那一行） */
 .ssd-dp-toolbar.is-selecting .ssd-dp-more {
   display: none;
 }
-/* 按钮组不撑满：撑满后 justify-content 无处发力，整组会被推在左边 */
+/* 宽度按内容算（不抢剩余空间），整组才能被外层 justify-content:center 居中 */
 .ssd-dp-toolbar.is-selecting .ssd-dp-selbar {
   display: flex;
   align-items: center;
@@ -4310,25 +5299,31 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   min-width: 0;
   flex-wrap: wrap;
 }
-/* 只留视图切换：网格/列表只改渲染形态，集合与顺序不变（§13.3 判据） */
-.ssd-dp-toolbar.is-selecting .ssd-dp-tools > * { display: none; }
-.ssd-dp-toolbar.is-selecting .ssd-dp-tools > .ssd-dp-viewtoggle { display: inline-flex; }
+/* 只留视图切换：网格/列表只改渲染形态，集合与顺序不变（§13.3 判据）。
+   :not(.is-open)：窄屏多选态点开「更多」时，面板里的控件要照常可用
+   （用户 2026-11-29「其他工具照常收进更多工具」） */
+.ssd-dp-toolbar.is-selecting:not(.is-open) .ssd-dp-tools > * { display: none; }
+.ssd-dp-toolbar.is-selecting:not(.is-open) .ssd-dp-tools > .ssd-dp-viewtoggle { display: inline-flex; }
 /* 多选态统一 32px 高：× / 全选 / 忽略 / 入库 / 视图切换 同一基线。
    视图切换抽离文档流靠右挂 —— 留在 flex 里会把操作组整体往左推 39px，
    整组看着不居中（实测 barMid 632 / groupMid 593）。 */
-.ssd-dp-toolbar.is-selecting .ssd-dp-tools {
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  flex: 0 0 auto;
+@media (min-width: 561px) {
+  .ssd-dp-toolbar.is-selecting .ssd-dp-tools {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    flex: 0 0 auto;
+  }
 }
 
 .ssd-dp-selbar { display: none; }
 
 .ssd-dp-selicon {
-  width: 32px;
-  height: 32px;
+  /* 34 × 34：与常态工具栏那一排同高（搜索框 34.8、标签 34、下拉 34.1、多选入口 34）。
+     原先 32，缩在一排 34 里看得出来矮一截（用户 2026-11-29 定：一起拉到 34） */
+  width: 34px;
+  height: 34px;
   flex: 0 0 auto;
   padding: 0;
   display: inline-flex;
@@ -4365,7 +5360,8 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 .ssd-dp-selprog { font-size: 13px; color: var(--sx-acc); }
 
 .ssd-dp-selact {
-  height: 32px;
+  /* 同 selicon：与常态工具栏控件同高 34 */
+  height: 34px;
   padding: 0 12px;
   flex: 0 0 auto;
   border-radius: 7px;
@@ -4380,27 +5376,51 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   background: var(--sx-acc);
   border-color: var(--sx-acc);
   /* 与主按钮同一口径：浅主色主题下自动转深墨色，不再硬写白字 */
-  color: var(--sx-acc-tx, #fff);
+  color: var(--sx-acc-tx);
 }
-.ssd-dp-selact.primary:hover:not(:disabled) { color: var(--sx-acc-tx, #fff); filter: brightness(1.08); }
+.ssd-dp-selact.primary:hover:not(:disabled) { color: var(--sx-acc-tx); filter: brightness(1.08); }
 .ssd-dp-selact:disabled { opacity: 0.45; cursor: default; }
 
 /* 窄屏多选栏（用户 2026-10-30）：390 视口下筛选栏只有 329px 宽，
    × / 数字 / 全选 / 关注 / 忽略 / 入库 六件加起来就已经 316px，右侧那个
    绝对定位的视图切换直接压在「入库」上（实测两者矩形相交）。
-   窄屏的取舍：视图切换不参与多选（退出多选照样能切），计数只留数字，
-   整组一行居中 —— 不做两行，两行会让贴顶的条高掉一截、更像错位。 */
+   窄屏的取舍：视图切换不参与多选（退出多选照样能切），计数只留数字。
+   2026-11-29 改：第一行保留「搜索框 + 标签 + 更多」，多选组整体落到第二行
+   —— 搜索是多选态里找不在当前页条目的唯一入口，不能一起收掉。 */
 @media (max-width: 560px) {
-  .ssd-dp-toolbar.is-selecting { flex-wrap: wrap; padding: 6px 8px; }
+  /* 左右内边距跟常态行保持一致（6px 10px）：原先写 8px，一进多选整行可用宽
+     多 4px，搜索框变宽、标签与「更多」各外移 2px，看起来像整体放大了一点
+     （用户 2026-11-29 观察）。10px 下 390 屏第一行仍装得下（search 223 + 两个 34） */
+  .ssd-dp-toolbar.is-selecting { flex-wrap: wrap; padding: 6px 10px; }
+  /* 搜索框可缩：390 宽下 240 + 标签 34 + 更多 34 会超，缩到 190 左右刚好一行 */
+  .ssd-dp-toolbar.is-selecting > .ssd-dp-searchwrap { flex: 1 1 auto; min-width: 0; }
+  .ssd-dp-toolbar.is-selecting .ssd-dp-more { display: inline-flex; }
   .ssd-dp-toolbar.is-selecting .ssd-dp-selbar {
     flex: 1 1 100%;
+    order: 9;
     justify-content: center;
     gap: 6px;
   }
   .ssd-dp-toolbar.is-selecting .ssd-dp-tools { display: none; }
+  /* 点开「更多」：工具组按收起态原有规则落成一行（order:3 在搜索行下方） */
+  .ssd-dp-toolbar.is-selecting.is-open .ssd-dp-tools { display: flex; }
+  /* 多选态只放行「多选 / 网格 / 列表」（用户 2026-11-29）：排序、每页、数据源、
+     卡片大小都会换掉当前页装的是哪些片 —— 选中集是跨页累积的，这时候改等于
+     让「已选 N 项」指向另一批条目。置灰 + 断指针，JS 另外把两个下拉 disabled。 */
+  .ssd-dp-toolbar.is-selecting.is-open .ssd-dp-tools > select,
+  .ssd-dp-toolbar.is-selecting.is-open .ssd-dp-tools > .ssd-dp-srcwrap,
+  .ssd-dp-toolbar.is-selecting.is-open .ssd-dp-tools > .ssd-dp-csize {
+    opacity: 0.4;
+    pointer-events: none;
+  }
   .ssd-dp-selcount-lb,
   .ssd-dp-selcount i { display: none; }
 }
+
+/* 多选态不翻页（用户 2026-11-29 再确认）：顶部翻页在 headrow 里、已被
+   `.ssd-dp-headrow` 那条收掉；底部这条是独立 append 的 .ssd-dp-pagerow，
+   漏了会一直挂在列表末尾（用户实测看到过）。 */
+.ssd-dp-page.is-selecting .ssd-dp-pagerow { display: none; }
 
 /* 勾选圈：叠在封面左上角。pointer-events:none —— 点它等于点卡片，选中与否
    由卡片上的拦截统一处理，否则两个热点会互相打架。 */
@@ -4446,7 +5466,7 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   background: var(--sx-acc);
   border-color: var(--sx-acc);
   /* 勾选圈同样吃主色文字口径：浅主色下白勾会看不见 */
-  color: var(--sx-acc-tx, #fff);
+  color: var(--sx-acc-tx);
 }
 
 /* 演员小卡也能进多选（用户 2026-10-29）：总览里场景与演员是两种卡，样式
@@ -4540,10 +5560,19 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
 }
 .ssd-tabsel .btn svg { width: 15px; height: 15px; }
 /* active 也只换底色深浅，边框/文字色跟着原生 btn 走，不另造配色 */
-.ssd-tabsel-btn.active { filter: brightness(1.18); }
 
-/* 选态：整行居中，收掉会换掉「当前页装的是哪些片」的控件（搜索 / 排序 /
-   每页 / 刷新 / 卡片大小 / 翻页），只留网格·列表切换与操作组。
+/* 排序下拉的窄屏避让：BS4 的 .dropdown-menu 恒按 left:0 展开，按钮靠右缘时
+   菜单会拱出视口。JS 打开后量一次，越界就加 .ssd-pop-end 翻成右对齐（左缘
+   仍越界时再由 JS 限宽）。只改横向对齐，纵向沿用核心 .dropdown-menu 的定位。 */
+.ssd-tab-pane .sort-by-select .dropdown-menu.ssd-pop-end {
+  left: auto;
+  right: 0;
+}
+
+/* 选态：整行居中，收掉会换掉「当前页装的是哪些片」的控件（搜索 / 发行时间 /
+   排序 / 每页 / 刷新 / 卡片大小 / 翻页），只留标签筛选、操作组与网格·列表切换。
+   「发行时间」必须收：一改窗口就会重扫源站，多选集跨状态没意义（用户 2026-11-26）；
+   反过来「标签」按钮要留着 —— 它只筛这一屏的本地缓存，不会打断多选。
    不加边框、不加圆角、不换底色 —— 整行就是原生筛选栏，按钮也全是原生 .btn。
    底色也不用自己写：原生 `.filtered-list-toolbar` 规则里本来就带
    `background-color`（Dark 主题是 rgb(32,43,51)，Light 主题是另一份同值编译
@@ -4559,6 +5588,7 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   justify-content: center;
 }
 .ssd-tab-pane.is-selecting .filtered-list-toolbar .search-term-input,
+.ssd-tab-pane.is-selecting .filtered-list-toolbar .ssd-range,
 .ssd-tab-pane.is-selecting .filtered-list-toolbar .sort-by-select,
 .ssd-tab-pane.is-selecting .filtered-list-toolbar .page-size-selector,
 .ssd-tab-pane.is-selecting .filtered-list-toolbar .zoom-slider-container,
@@ -4614,40 +5644,43 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   white-space: nowrap;
 }
 .ssd-test-ico { font-size: 0.92em; }
-.ssd-test-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 20000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(0, 0, 0, 0.55);
-}
-.ssd-test-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(520px, 100%);
-  max-height: min(80vh, 640px);
-  max-height: min(80dvh, 640px);
-  padding: 16px;
-  border: 1px solid var(--ssd-modal-border);
-  border-radius: 12px;
+
+/* 面板结构照 EPL：Bootstrap Modal 的 Header / Body / Footer。
+   Header 下沿与 Footer 上沿各一条细线，X 在右上角（closeButton）。 */
+.modal-dialog.ssd-test-dialog { max-width: 520px; }
+.modal-content.ssd-test-content {
   background: var(--ssd-modal-bg);
   color: var(--ssd-modal-text);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--ssd-modal-border);
+  border-radius: 12px;
 }
-.ssd-test-title {
-  font-size: 15px;
-  font-weight: 600;
+.ssd-test-content .modal-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ssd-modal-border);
 }
+.ssd-test-content .modal-title { font-size: 15px; font-weight: 600; }
+.ssd-test-content .modal-footer {
+  padding: 12px 16px;
+  gap: 8px;
+  border-top: 1px solid var(--ssd-modal-border);
+}
+/* Bootstrap 4 的 X 是 .close（深色字 + 白 text-shadow），Bootstrap 5 是 .btn-close；
+   本版 Stash 实测是前者，两个都兜住：反色、去阴影，深底上才看得见。 */
+.ssd-test-content .close,
+.ssd-test-content .btn-close {
+  color: var(--ssd-modal-text);
+  text-shadow: none;
+  opacity: 0.65;
+  font-weight: 400;
+}
+.ssd-test-content .btn-close { filter: invert(1) grayscale(1) brightness(1.6); }
+.ssd-test-content .close:hover,
+.ssd-test-content .btn-close:hover { opacity: 1; color: var(--ssd-modal-text); }
+
 .ssd-test-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .ssd-test-row {
   display: flex;
@@ -4674,4 +5707,423 @@ button.ssd-dp-extbtn { padding: 0; cursor: pointer; font-family: inherit; }
   color: var(--ssd-modal-muted);
 }
 .ssd-test-err { font-size: 12px; color: var(--ssd-danger); word-break: break-word; }
-.ssd-test-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ─── 标签筛选（演员/工作室 tab 与发现页共用）────────────────────────────────
+   按钮 + 下拉面板。tab 用原生 .btn / .dropdown-menu（颜色跟 Stash 主题走），
+   发现页加 .ssd-tagf-dp，改用 --sx-* 变量。面板内滚动，外层不滚。 */
+.ssd-tagf {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.ssd-tagf[hidden] { display: none; }
+.ssd-tagf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+/* 与同排原生按钮等高（实测 33px），徽章撑不高也压不矮；宽度对齐同排纯图标按钮
+   「多选」的 36×33（原来由 15px 图标 + 左右 8px padding 撑出 32，比邻居窄一截） */
+.ssd-tab-pane .btn.ssd-tagf-btn {
+  min-width: 36px;
+  height: 33px;
+  padding: 0 8px;
+  justify-content: center;
+}
+.ssd-tab-pane .btn.ssd-tagf-btn > svg { width: 15px; height: 15px; }
+/* 「刷新」纯图标（用户 2026-11-26）：33px 见方，与旁边的视图切换按钮同宽。
+   不写 min-height —— 主题给工具栏 .btn-secondary 的 height:2.2rem(=30.8) 没有
+   !important，本来能接管；这里一写 min-height，主题下就只剩它一个 33，其它
+   全是 31（用户 2026-11-29 要求拉齐） */
+.ssd-tab-pane .btn.ssd-tab-refresh {
+  width: 33px;
+  height: 33px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ssd-tab-pane .btn.ssd-tab-refresh > svg { width: 15px; height: 15px; }
+/* 规则条数：状态徽章，不可点 */
+.ssd-tagf-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(127, 127, 127, 0.28);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.ssd-tagf-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1000;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 8px;
+  /* 底部安全区不再靠这个变量传：env() 经 getComputedStyle 读出来是原始 token，
+     parseFloat 得 NaN，place() 里已改用隐藏探针量真实像素 */
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  overflow: hidden;
+}
+/* 底部放不下时由 place() 翻到按钮上方（同设置页原生下拉的避让） */
+.ssd-tagf-panel.is-above { top: auto; bottom: calc(100% + 4px); }
+/* 原生 .dropdown-menu.show 是 display:block，这里要竖向 flex */
+.ssd-tagf-panel.dropdown-menu.show { display: flex; margin: 0; }
+.ssd-tagf-dp .ssd-tagf-panel { display: flex; }
+/* 输入框跟同一面板里的标签行等高（原来 27px 明显矮一截，用户 2026-11-26）。
+   flex 列里必须 shrink 0：面板按可用高度限高时，可伸缩的子项会被压扁 ——
+   实测 375 窄屏下 34px 会被挤成 26px */
+.ssd-tagf-qwrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 100%;
+}
+/* 右侧留出清空按钮的位置 */
+.ssd-tagf-q {
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  flex: 0 0 auto;
+  padding: 0 32px 0 10px;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+/* Stash 的 .btn-toolbar .form-control { width: inherit } 会让 tab 里的框继承
+   面板的 300px，从右边撑出去：提高优先级，按面板内容宽度来 */
+.ssd-tagf-panel .ssd-tagf-q.form-control { width: 100%; }
+/* 窄屏清空按钮 24，右侧留位跟着加（.ssd-tagf-q 自己那条在面板区，已同步） */
+.ssd-tagf-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  flex: 0 0 auto;
+}
+/* 复选框藏起来，换成滑轨开关（同插件其它开关的做法）。选择器写重一点：
+   发现页工具栏对 input 有一条通用样式 */
+.ssd-tagf .ssd-tagf-mode input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.ssd-tagf-switch {
+  position: relative;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(127, 127, 127, 0.6);
+  background: rgba(127, 127, 127, 0.38);
+  transition: background 0.15s, border-color 0.15s;
+}
+.ssd-tagf-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.ssd-tagf-mode input:checked + .ssd-tagf-switch { background: var(--ssd-primary); border-color: var(--ssd-primary); }
+.ssd-tagf-mode input:checked + .ssd-tagf-switch::after { transform: translateX(14px); }
+.ssd-tagf-mode input:focus-visible + .ssd-tagf-switch { outline: 2px solid var(--ssd-primary); outline-offset: 2px; }
+.ssd-tagf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: min(320px, 50vh);
+  /* flex 子项默认 min-height:auto 会拒绝收缩：面板按可用高度限高时，列表保持内容
+     高度、把底部「清除」挤出可视区（实测手机底部按钮只剩半颗）。给 0 才能让出空间 */
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.ssd-tagf-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+/* 中性灰叠层：深色主题下提亮、浅色主题下压暗，两边都能看出 hover */
+.ssd-tagf-row:hover { background: var(--sx-ui2); }
+.ssd-tagf-row:focus { outline: none; }
+.ssd-tagf-row:focus-visible { outline: 2px solid var(--ssd-primary); outline-offset: -2px; }
+.ssd-tagf-mark {
+  flex: 0 0 14px;
+  text-align: center;
+  font-weight: 700;
+}
+.ssd-tagf-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ssd-tagf-cnt {
+  flex: 0 0 auto;
+  font-size: 11px;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+.ssd-tagf-row.is-inc { background: rgba(55, 178, 77, 0.22); }
+.ssd-tagf-row.is-inc .ssd-tagf-mark { color: #3dcc91; }
+.ssd-tagf-row.is-exc { background: rgba(240, 62, 62, 0.2); }
+.ssd-tagf-row.is-exc .ssd-tagf-mark { color: #ff7373; }
+.ssd-tagf-row.is-exc .ssd-tagf-name { text-decoration: line-through; opacity: 0.85; }
+.ssd-tagf-empty {
+  padding: 6px;
+  font-size: 12px;
+  opacity: 0.65;
+}
+.ssd-tagf-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.ssd-tagf-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  opacity: 0.6;
+}
+.ssd-tagf-clear {
+  flex: 0 0 auto;
+  /* 「清除」也要看得出是个按钮（用户 2026-11-26）：描一圈边、留点内边距，
+     深浅主题都用一档中性灰 */
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid rgba(127, 127, 127, 0.6);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ssd-tagf-clear:hover { border-color: var(--sx-edge); background: var(--sx-ui2); }
+/* 「清除」显隐走 visibility: hidden（JS 侧），按钮仍占位，底部这条不会忽高忽低 */
+
+/* 发现页工具栏：与多选入口、下拉同一套外观（34px 高、8px 圆角）。
+   标签按钮也只剩图标（用户 2026-11-26），34px 见方，靠 title 说明用途 */
+.ssd-dp-tagbtn {
+  width: auto;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--sx-ui3);
+  border-radius: 8px;
+  background: var(--sx-ui);
+  color: var(--sx-tx2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ssd-dp-tagbtn svg { width: 15px; height: 15px; }
+.ssd-dp-tagbtn:hover { color: var(--sx-hi); border-color: var(--sx-edge); }
+.ssd-dp-tagbtn.on {
+  color: var(--sx-acc-tx);
+  background: var(--sx-acc);
+  border-color: var(--sx-acc);
+}
+.ssd-dp-tagbtn.on .ssd-tagf-n { background: rgba(0, 0, 0, 0.18); }
+/* 面板展开时压出「按下去」（dp 用自有 --sx-* 体系，不走原生按钮色） */
+.ssd-tagf-dp.is-open .ssd-tagf-btn {
+  border-color: var(--sx-edge);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45);
+}
+.ssd-tagf-dp .ssd-tagf-panel {
+  background: var(--sx-ui2);
+  border: 1px solid var(--sx-ui3);
+  border-radius: 9px;
+  color: var(--sx-tx);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+/* 右侧 32 给清空按钮让位（用户 2026-11-29）；height 想写 30 也会被
+   .ssd-tagf-q 的 min-height:34 顶回 34，这里干脆留 34 少一层误会 */
+.ssd-dp-toolbar .ssd-tagf-dp .ssd-tagf-q { height: 34px; padding: 0 32px 0 10px; }
+/* 窄屏清空按钮 24，右侧留位跟着加。必须写在上面那条之后（同特异性） */
+@media (max-width: 560px) {
+  .ssd-dp-toolbar .ssd-tagf-dp .ssd-tagf-q { padding-right: 34px; }
+}
+.ssd-tagf-dp .ssd-tagf-switch { background: var(--sx-ui3); }
+.ssd-tagf-dp .ssd-tagf-mode input:checked + .ssd-tagf-switch { background: var(--sx-acc); }
+.ssd-tagf-dp .ssd-tagf-mode input:focus-visible + .ssd-tagf-switch { outline-color: var(--sx-acc); }
+.ssd-tagf-dp .ssd-tagf-row:hover { background: var(--sx-ui3); }
+.ssd-tagf-dp .ssd-tagf-row:focus-visible { outline-color: var(--sx-acc); }
+.ssd-tagf-dp .ssd-tagf-row.is-inc { background: color-mix(in srgb, var(--sx-gr) 22%, transparent); }
+.ssd-tagf-dp .ssd-tagf-row.is-inc .ssd-tagf-mark { color: var(--sx-gr); }
+.ssd-tagf-dp .ssd-tagf-row.is-exc { background: color-mix(in srgb, var(--sx-re) 20%, transparent); }
+.ssd-tagf-dp .ssd-tagf-row.is-exc .ssd-tagf-mark { color: var(--sx-re-tx); }
+.ssd-tagf-dp .ssd-tagf-clear {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--sx-ui3);
+  border-radius: 7px;
+  background: var(--sx-ui);
+  color: var(--sx-tx2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ssd-tagf-dp .ssd-tagf-clear:hover { color: var(--sx-re-tx); border-color: var(--sx-re); }
+
+/* ─── 带标签问源站（K4）─────────────────────────────────────────────────────
+   面板底部的「源站上的其他标签」：与本地列表分开滚动，空字符串时不占高 */
+.ssd-tagf-remote {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: min(200px, 30vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ssd-tagf-remote:empty { display: none; }
+.ssd-tagf-rhead { padding: 6px 6px 2px; font-size: 11px; opacity: 0.75; }
+.ssd-tagf-rrow .ssd-tagf-mark { opacity: 0.85; }
+
+/* 面板里原来五个区块糊成一片（用户 2026-11-29）：输入框/开关 → 标签列表 →
+   源站上的其他标签 → 底部提示，各加一条细线分隔。线跟着元素宽度（面板内容
+   宽）走，比通栏色块轻，深浅主题都读得出来 —— 颜色是中性灰叠层，
+   与 .ssd-tagf-row:hover 同一档思路 */
+.ssd-tagf-list,
+.ssd-tagf-remote,
+.ssd-tagf-foot {
+  border-top: 1px solid rgba(127, 127, 127, 0.26);
+  padding-top: 6px;
+}
+
+/* ─── 发行时间（发现页「累计热度」子 tab 旁 · K3）─────────────────────────────
+   与筛选行的下拉同一套 --sx-* 外观；日期框的原生日历图标跟随页面明暗 */
+.ssd-range-dp { gap: 8px; }
+.ssd-range-dp .ssd-range-sel,
+.ssd-range-dp .ssd-range-date {
+  background: var(--sx-ui);
+  border: 1px solid var(--sx-line2);
+  color: var(--sx-tx);
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  min-width: 0;
+  cursor: pointer;
+}
+/* 整组高度对齐右边的翻页按钮（实测 33px） */
+.ssd-range-dp .ssd-range-sel,
+.ssd-range-dp .ssd-range-date { height: 28px; box-sizing: border-box; }
+.ssd-range-dp .ssd-range-sel:focus,
+.ssd-range-dp .ssd-range-date:focus {
+  outline: 1px solid var(--sx-acc);
+  border-color: var(--sx-acc);
+}
+.ssd-range-dp .ssd-range-date { color-scheme: var(--sx-scheme, dark); }
+/* 「自某日起…」的 ▾ 与换范围菜单：跟这一排下拉同一套 --sx-* 外观 */
+.ssd-range-dp .ssd-range-open,
+.ssd-range-dp .ssd-range-cal {
+  height: 28px;
+  width: 30px;
+  background: var(--sx-ui);
+  border: 1px solid var(--sx-line2);
+  color: var(--sx-tx);
+  cursor: pointer;
+}
+.ssd-range-dp .ssd-range-open:hover,
+.ssd-range-dp .ssd-range-cal:hover { color: var(--sx-hi); border-color: var(--sx-edge); }
+/* 连体组：只留外圈圆角（覆盖上面 .ssd-range-date 的 7px） */
+.ssd-range-dp .ssd-range-since > * { border-radius: 0; margin-left: -1px; }
+.ssd-range-dp .ssd-range-since > :first-child { border-radius: 7px 0 0 7px; margin-left: 0; }
+.ssd-range-dp .ssd-range-since > :last-child { border-radius: 0 7px 7px 0; }
+/* 日期框宽度：数字本身约 64 宽（12.5px 等宽数字），94 时两侧各空 15px 偏多，
+   收到 90（两侧各 13）刚好（用户 2026-11-27） */
+.ssd-range-dp .ssd-range-date { width: 90px; }
+/* 发现页这套不完全跟原生：日期框左右留白收窄、用主题底色（不用原生的深色选中态），
+   三块靠叠边框的竖线分割；高度/边框宽度/圆角统一，横向线才不会错位 */
+.ssd-range-dp .ssd-range-since > .ssd-range-date {
+  height: 28px;
+  padding: 0 4px;
+  line-height: 26px;
+  background: var(--sx-ui);
+  border-color: var(--sx-line2);
+}
+.ssd-range-dp .ssd-range-since > .ssd-range-open,
+.ssd-range-dp .ssd-range-since > .ssd-range-cal { padding: 0; }
+/* 日历展开时按钮保持按下态（dp 不写死原生色：底色不动，用内阴影压出「按下去」） */
+.ssd-range-dp .ssd-range-cal.on,
+.ssd-range-dp .ssd-range-open.on {
+  background: var(--sx-ui);
+  border-color: var(--sx-edge);
+  color: var(--sx-hi);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45);
+}
+/* ▾ 图标与 select 背景箭头统一收成 discover tab 那档 7.5×12（原来 11×16 / 10×16 偏大） */
+.ssd-range-dp .ssd-range-open svg { width: 7.5px; height: 12px; }
+.ssd-range-dp .ssd-range-cal svg { width: 17px; height: 13px; }
+/* 非「自某日起…」时，select 右侧补上原生的上下双三角（我们的 select 没挂 Stash 的
+   `.btn-secondary.form-control`，所以没有原生的背景箭头） */
+.ssd-range-dp .ssd-range-sel {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='1.25 3.0 2.5 4.0' fill='%23f5f8fa'><polygon points='1.41 4.67 2.48 3.18 3.54 4.67'/><polygon points='3.54 5.33 2.48 6.82 1.41 5.33'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  background-size: 7.5px 12px;
+  padding-right: 24px;
+}
+/* 发现页标签按钮：无徽章时是 34 的方角，有数字时随内容撑开（写死宽度会把图标和数字挤在一起） */
+.ssd-range-dp .ssd-dp-tagbtn,
+.ssd-dp-tagbtn {
+  width: auto;
+  min-width: 34px;
+  padding: 0 6px;
+  gap: 3px;
+  box-sizing: border-box;
+}
+/* 没有计数徽章时收成 34×34 的正方形；有数字时随内容撑开（写死宽度会把图标和数字挤在一起） */
+.ssd-dp-tagbtn:not(:has(.ssd-tagf-n)) {
+  width: 34px;
+  padding: 0;
+}
+.ssd-range-dp .ssd-range-menu {
+  background: var(--sx-ui2);
+  border: 1px solid var(--sx-ui3);
+  border-radius: 9px;
+  color: var(--sx-tx);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.ssd-range-dp .ssd-range-item:hover { background: var(--sx-ui3); }
+.ssd-range-dp .ssd-range-item.on { color: var(--sx-acc); }
+/* 日历卡不再做 dp 专属配色：整套走原生 react-datepicker 的类名，主题覆盖链才生效 */

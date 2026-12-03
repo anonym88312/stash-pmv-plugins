@@ -78,7 +78,7 @@ Called through Stash's `runPluginOperation` (interface: raw):
                "folder": "Clips"|""}      output: {"job"}
 
 * mode "box_gql": one GraphQL question (queries only) to a stash-box set up in Stash, with the API key Stash has for it –
-  for the Discover overview (stashDiscover by ufousox007). Modes "ssd_search" (Jackett), "ssd_push" (qBittorrent / Motrix), "ssd_whisparr_*" (Whisparr) and "ssd_test" (connection test) are its
+  for the Discover overview (stashDiscover by ufousox007). Modes "ssd_search" (Jackett), "ssd_push" (qBittorrent / Motrix), "ssd_meta_get" / "ssd_meta_put" (what all devices share), "ssd_whisparr_*" (Whisparr) and "ssd_test" (connection test) are its
   resource search and download hand-over, set up under Discover → Settings.
       args:   {"mode": "box_gql", "endpoint": "<stash-box>", "query": "...", "variables": {}, "timeout": 15}
       output: {"data"} | {"errors"} | {"kind": "timeout|network|auth|blocked|parse", "message"}
@@ -104,6 +104,7 @@ Called through Stash's `runPluginOperation` (interface: raw):
       phone_stop:   {"mode": "phone_stop"} → {"running": false}
 """
 
+import base64
 import hashlib
 import ipaddress
 import json
@@ -2281,6 +2282,27 @@ def ssd_torznab(xml_text):
     return results
 
 
+SSD_ADULT_CATEGORY = "6000"  # XXX in the standard Torznab category tree
+
+
+def ssd_torznab_error(xml_text):
+    """A failed search is answered with <error code="…" description="…"/> and no items (bad key, rate limit, tracker down):
+    " (code): description", or "" when there is none."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return ""
+    err = root if root.tag.rsplit("}", 1)[-1].lower() == "error" else root.find("error")
+    if err is None and root.find("channel") is not None:
+        err = root.find("channel").find("error")
+    if err is None:
+        return ""
+    code = (err.get("code") or "").strip()
+    desc = (err.get("description") or err.text or "").strip()
+    return (f" ({code})" if code else "") + (f": {desc[:200]}" if desc else "")
+
+
 SSD_SEARCH_LIMIT = 200  # stashDiscover 2.5.5: the answer is no longer squeezed through the Stash log, so more fit
 
 
@@ -2342,6 +2364,8 @@ def ssd_jackett_search(cfg, query):
     if not url.endswith("/torznab"):
         url = url + "/torznab" if "/api/v2." in url else url + "/api/v2.0/indexers/all/results/torznab"
     full = f"{url}{'&' if '?' in url else '?'}apikey={urllib.parse.quote(key)}&q={urllib.parse.quote(query)}"
+    if not re.search(r"[?&]cat=", url):  # only the adult categories: a free text search otherwise brings every word's match
+        full += "&cat=" + SSD_ADULT_CATEGORY
     try:  # a search over many indexers can take a while: 120 s unless set otherwise (10 to 600)
         wait = max(10, min(600, int(str(cfg.get("jackettTimeout") or "120").strip())))
     except ValueError:
@@ -2349,7 +2373,12 @@ def ssd_jackett_search(cfg, query):
     status, body, _ = ssd_http(full, timeout=wait)
     if status != 200:
         raise RuntimeError(f"Jackett request failed (HTTP {status}): {body[:200]}")
-    return ssd_torznab(body)
+    results = ssd_torznab(body)
+    if not results:
+        why = ssd_torznab_error(body)
+        if why:
+            raise RuntimeError("Jackett returned an error" + why)
+    return results
 
 
 def ssd_search(stash, args):
@@ -2640,22 +2669,36 @@ def ssd_category(cfg):
     return str(cfg.get("downloaderCategory") or "").replace("\r", " ").replace("\n", " ").strip()
 
 
+def ssd_qb_key(cfg):
+    """qBittorrent 5.2+ API keys (qbt_…) go in the password field; they replace user name and password."""
+    pw = str(cfg.get("downloaderPassword") or "").strip()
+    return pw if pw.lower().startswith("qbt_") else ""
+
+
 def ssd_push_qbittorrent(cfg, base, magnet, torrent=b""):
-    status, body, headers = ssd_http(base + "/api/v2/auth/login", "POST", {"username": str(cfg.get("downloaderUsername") or ""), "password": str(cfg.get("downloaderPassword") or "")}, timeout=15)
-    if not (status == 204 or (status == 200 and body.strip() == "Ok.")):  # 5.3 answers 204 without a body
-        raise RuntimeError(f"qBittorrent login failed (HTTP {status}): {body[:100]}")
-    cookie = ssd_session_cookie(headers)
-    if not cookie:
-        raise RuntimeError("qBittorrent login did not return a session cookie.")
+    key = ssd_qb_key(cfg)
+    if key:
+        auth = {"Authorization": "Bearer " + key}
+    else:
+        status, body, headers = ssd_http(base + "/api/v2/auth/login", "POST", {"username": str(cfg.get("downloaderUsername") or ""), "password": str(cfg.get("downloaderPassword") or "")}, timeout=15)
+        if not (status == 204 or (status == 200 and body.strip() == "Ok.")):  # 5.3 answers 204 without a body
+            raise RuntimeError(f"qBittorrent login failed (HTTP {status}): {body[:100]}")
+        cookie = ssd_session_cookie(headers)
+        if not cookie:
+            raise RuntimeError("qBittorrent login did not return a session cookie.")
+        auth = {"Cookie": cookie}
     category = ssd_category(cfg)  # empty = no category
     fields = {"category": category} if category else {}
     if torrent:
-        status, body = ssd_post_multipart(base + "/api/v2/torrents/add", fields, {"torrents": ("stashui.torrent", torrent)}, {"Cookie": cookie})
+        status, body = ssd_post_multipart(base + "/api/v2/torrents/add", fields, {"torrents": ("stashui.torrent", torrent)}, auth)
     else:
-        status, body, _ = ssd_http(base + "/api/v2/torrents/add", "POST", dict(fields, urls=magnet), {"Cookie": cookie}, timeout=15)
-    if status == 200 and body.strip().lower().startswith("fails"):
-        raise RuntimeError("qBittorrent refused the torrent (already added, or not a valid torrent)")
-    if status != 200:
+        status, body, _ = ssd_http(base + "/api/v2/torrents/add", "POST", dict(fields, urls=magnet), auth, timeout=15)
+    # (older versions answer 200 "Fails.", 5.x answers 409 for a torrent it already has)
+    if status == 409 or (status in (200, 201) and body.strip().lower().startswith("fails")):
+        return {"mode": "push_download", "ok": True, "duplicate": True, "message": "Already in downloader"}
+    if key and status in (401, 403):
+        raise RuntimeError(f"qBittorrent refused the API key (HTTP {status}). Make one in the Web UI settings of qBittorrent 5.2+; keys start with qbt_.")
+    if status not in (200, 201):
         raise RuntimeError(f"qBittorrent add failed (HTTP {status}): {body[:200]}")
     return {"mode": "push_download", "ok": True, "message": "Pushed to downloader"}
 
@@ -2702,18 +2745,53 @@ def ssd_motrix_probe(base, secret):
     return "", "", (err or body[:120] or f"HTTP {status}")
 
 
-def ssd_push_motrix(cfg, base, magnet):
+def ssd_bdecode(data, i=0):
+    c = data[i:i + 1]
+    if c == b"d" or c == b"l":
+        i += 1
+        items = []
+        while data[i:i + 1] != b"e":
+            v, i = ssd_bdecode(data, i)
+            items.append(v)
+        return (dict(zip(items[::2], items[1::2])) if c == b"d" else items), i + 1
+    if c == b"i":
+        j = data.index(b"e", i)
+        return int(data[i + 1:j]), j + 1
+    j = data.index(b":", i)
+    n = int(data[i:j])
+    if n < 0:
+        raise ValueError("bad length")
+    return data[j + 1:j + 1 + n], j + 1 + n
+
+
+def ssd_torrent_meta(raw):
+    """(number of files, name) of a .torrent; (0, "") when it can't be read."""
+    try:
+        info = ssd_bdecode(raw)[0].get(b"info") or {}
+        name = (info.get(b"name") or b"").decode("utf-8", "replace")
+        files = info.get(b"files")
+        return (len(files) if files else (1 if name else 0)), name
+    except Exception:  # noqa: BLE001 (whatever a broken file does)
+        return 0, ""
+
+
+def ssd_push_motrix(cfg, base, magnet, torrent=b""):
     secret = str(cfg.get("downloaderPassword") or "").strip()
     kind, _ver, why = ssd_motrix_probe(base, secret)
     if not kind:
         raise RuntimeError(f"Can't reach Motrix ({why}). Desktop: use http://127.0.0.1:16800 and the key from Advanced → RPC.")
+    done = {"mode": "push_download", "ok": True, "message": "Pushed to downloader"}
+    there = {"mode": "push_download", "ok": True, "duplicate": True, "message": "Already in downloader"}
     if kind == "aria2":
-        status, res, err = ssd_aria2_call(base, secret, "aria2.addUri", [[magnet]])
+        if torrent:
+            status, res, err = ssd_aria2_call(base, secret, "aria2.addTorrent", [base64.b64encode(torrent).decode()])
+        else:
+            status, res, err = ssd_aria2_call(base, secret, "aria2.addUri", [[magnet]])
         if res:
-            return {"mode": "push_download", "ok": True, "message": "Pushed to downloader"}
+            return done
         low = (err or "").lower()
         if "already registered" in low or "duplicate" in low:
-            return {"mode": "push_download", "ok": True, "message": "Already in downloader"}
+            return there
         raise RuntimeError(f"Motrix add failed: {err}")
     save_dir = ""
     _, settings, _ = ssd_rpc_call(base, secret, "query:getSettings", [{}])
@@ -2721,39 +2799,120 @@ def ssd_push_motrix(cfg, base, magnet):
         save_dir = str(((settings.get("app") or {}).get("defaultSaveDir") or "")).strip()
     if not save_dir:
         raise RuntimeError("Couldn't read Motrix's default download folder – set one in Motrix first.")
-    task = {"type": "bt", "payload": {"kind": "magnet", "uri": magnet}, "saveDir": save_dir}
-    status, res, err = ssd_rpc_call(base, secret, "command:createTask", [task])
-    outcome = (res or {}).get("outcome") if isinstance(res, dict) else ""
-    if outcome in ("created", "conflict"):
-        return {"mode": "push_download", "ok": True, "message": "Pushed to downloader" if outcome == "created" else "Already in downloader"}
+    if torrent:
+        count, name = ssd_torrent_meta(torrent)
+        if not count:
+            raise RuntimeError("Couldn't read the file list from the torrent.")
+        task = {"type": "bt", "payload": {"kind": "torrent-base64", "base64": base64.b64encode(torrent).decode()},
+                "selectedFiles": list(range(count)), "saveDir": save_dir}  # (every file has to be named)
+        if name:
+            task["displayName"] = name
+    else:
+        task = {"type": "bt", "payload": {"kind": "magnet", "uri": magnet}, "saveDir": save_dir}
+    status, res, err = ssd_rpc_call(base, secret, "command:createTask", [task], timeout=30)
+    outcome = str((res or {}).get("outcome") or "") if isinstance(res, dict) else ""
+    if outcome == "created":
+        return done
+    if outcome in ("reused", "rechecked", "conflict"):
+        return there
     raise RuntimeError(f"Motrix add failed: {err or res}")
 
 
 def ssd_push(stash, args):
-    """Hand a magnet link (or, for qBittorrent, a .torrent link) to the downloader: qBittorrent or Motrix."""
+    """Hand a search result to the downloader (qBittorrent or Motrix): the .torrent file itself when the result has one –
+    a magnet loses the tracker list and the "private" flag – else its magnet link."""
     magnet = str(args.get("magnet") or "").strip()
     link = str(args.get("link") or "").strip()
-    if not magnet.startswith("magnet:") and not re.match(r"^(https?://|magnet:)", link, re.I):
+    if not magnet.startswith("magnet:"):
+        magnet = link if link.startswith("magnet:") else ""
+    web = bool(re.match(r"^https?://", link, re.I))
+    if not magnet and not web:
         raise ValueError("No magnet link provided.")
     cfg = ssd_settings(stash)
-    torrent = b""
-    if not magnet.startswith("magnet:"):
-        if link.startswith("magnet:"):
-            magnet = link
-        else:
-            magnet, torrent = ssd_fetch_torrent(link, [str(cfg.get("jackettUrl") or "").strip(), ssd_prowlarr(cfg)[0]])
     kind, base = ssd_downloader(cfg)
     if not base:
         raise ValueError("Downloader URL not configured.")
     if not re.match(r"^https?://", base, re.I):
         raise ValueError("The downloader URL has to start with http:// or https://")
+    if kind not in ("qbittorrent", "qb", "qbit", "motrix", "motrix2", "aria2"):
+        raise ValueError(f"Unsupported downloader type: {kind}. Use qbittorrent or motrix.")
+    torrent = b""
+    if web:
+        try:
+            found, torrent = ssd_fetch_torrent(link, [str(cfg.get("jackettUrl") or "").strip(), ssd_prowlarr(cfg)[0]])
+            magnet = magnet or found
+        except (ValueError, RuntimeError):
+            if not magnet:
+                raise
+            torrent = b""  # (the link is a web page, or can't be had: the magnet it is)
     if kind in ("qbittorrent", "qb", "qbit"):
         return ssd_push_qbittorrent(cfg, base, magnet, torrent)
-    if kind in ("motrix", "motrix2", "aria2"):
-        if torrent:
-            raise ValueError("Motrix only takes magnet links here.")
-        return ssd_push_motrix(cfg, base, magnet)
-    raise ValueError(f"Unsupported downloader type: {kind}. Use qbittorrent or motrix.")
+    return ssd_push_motrix(cfg, base, magnet, torrent)
+
+
+# ---------- Discover: what all devices share (follow list, ignored items, gender choice, read marks, page settings) ----------
+# stashDiscover keeps these as five small files; Stash UI keeps them in <Stash folder>/stashdiscover-meta, so a plugin update
+# doesn't touch them. The content is the page's own; here only: whole files, a version number so that a device with an older
+# copy doesn't overwrite a newer one, and a size limit.
+#   ssd_meta_get: {"name"} → {"mode": "meta_get", "name", "rev", "updatedAt", "data"}
+#   ssd_meta_put: {"name", "rev", "data": {…}} → {"mode": "meta_put", "ok": true, "rev"} | {"ok": false, "stale": true, "rev", "data"}
+SSD_META_NAMES = ("follow", "ignore", "gender", "read", "prefs")
+SSD_META_MAX = 4 * 1024 * 1024
+
+
+def ssd_meta_path(conn, name):
+    if name not in SSD_META_NAMES:
+        raise ValueError(f"Unknown shared-data name: {name or '(empty)'}")
+    return os.path.join(os.path.dirname(share_dir(conn)), "stashdiscover-meta", f"meta-{name}.json")
+
+
+def ssd_meta_load(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+        if isinstance(doc, dict) and isinstance(doc.get("rev"), int):
+            return doc
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        try:  # a broken file is kept next to the new one, not silently overwritten
+            os.replace(path, path + ".bad-" + str(int(time.time())))
+        except OSError:
+            pass
+    return {"rev": 0, "updatedAt": 0, "data": None}
+
+
+def ssd_meta_get(conn, args):
+    name = str(args.get("name") or "").strip().lower()
+    doc = ssd_meta_load(ssd_meta_path(conn, name))
+    return {"mode": "meta_get", "name": name, "rev": doc["rev"], "updatedAt": doc.get("updatedAt") or 0, "data": doc.get("data")}
+
+
+def ssd_meta_put(conn, args):
+    name = str(args.get("name") or "").strip().lower()
+    path = ssd_meta_path(conn, name)
+    data = args.get("data")
+    if not isinstance(data, dict):
+        raise ValueError("meta_put data must be an object")
+    try:
+        rev = int(args.get("rev"))
+    except (TypeError, ValueError):
+        raise ValueError("meta_put requires rev")
+    if len(json.dumps(data, ensure_ascii=False).encode("utf-8")) > SSD_META_MAX:
+        raise ValueError(f"Shared data is over {SSD_META_MAX // 1048576} MB – not written")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cur = ssd_meta_load(path)
+    if rev != cur["rev"]:
+        return {"mode": "meta_put", "name": name, "ok": False, "stale": True, "rev": cur["rev"], "updatedAt": cur.get("updatedAt") or 0, "data": cur.get("data")}
+    doc = {"rev": cur["rev"] + 1, "updatedAt": int(time.time() * 1000), "data": data}
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, path)
+    except OSError as e:
+        raise RuntimeError(f"Could not write the shared data: {e}")
+    return {"mode": "meta_put", "name": name, "ok": True, "rev": doc["rev"], "updatedAt": doc["updatedAt"]}
 
 
 def ssd_test_downloader(cfg):
@@ -2792,7 +2951,11 @@ def ssd_test_downloader(cfg):
         qb["detail"] = "The URL has to start with http:// or https://"
     else:
         host = urllib.parse.urlparse(base).netloc
-        status, body, headers = ssd_http(base + "/api/v2/auth/login", "POST", {"username": str(cfg.get("downloaderUsername") or ""), "password": str(cfg.get("downloaderPassword") or "")}, timeout=15)
+        key = ssd_qb_key(cfg)
+        if key:  # no login: the key goes with every request
+            status, body, headers = 204, "", {}
+        else:
+            status, body, headers = ssd_http(base + "/api/v2/auth/login", "POST", {"username": str(cfg.get("downloaderUsername") or ""), "password": str(cfg.get("downloaderPassword") or "")}, timeout=15)
         if status == 403:
             qb["detail"] = "Login refused (HTTP 403)"
             qb["hint"] = "After repeated failed logins qBittorrent bans the address for a while – log in once in its web page to clear it"
@@ -2803,19 +2966,23 @@ def ssd_test_downloader(cfg):
             qb["detail"] = f"Login failed (HTTP {status})"
             qb["hint"] = body[:150] or "Check the user name and the password"
         else:
-            cookie = ssd_session_cookie(headers)
-            if not cookie:
+            cookie = "" if key else ssd_session_cookie(headers)
+            auth = {"Authorization": "Bearer " + key} if key else {"Cookie": cookie}
+            if not key and not cookie:
                 qb["detail"] = "Logged in, but no session cookie came back"
                 qb["hint"] = "Check that the web page address is complete (with the port) and that no reverse proxy drops Set-Cookie"
             else:
-                st2, body2, _ = ssd_http(base + "/api/v2/app/version", headers={"Cookie": cookie}, timeout=10)
-                if st2 != 200:
+                st2, body2, _ = ssd_http(base + "/api/v2/app/version", headers=auth, timeout=10)
+                if st2 != 200 and key:
+                    qb["detail"] = f"API key refused (HTTP {st2})"
+                    qb["hint"] = "API keys need qBittorrent 5.2+; make one in the Web UI settings, it starts with qbt_"
+                elif st2 != 200:
                     qb["detail"] = f"Session rejected (HTTP {st2})"
                     qb["hint"] = "Login worked but the next request was refused – often a reverse proxy that doesn't pass cookies on"
                 else:
                     qb["ok"] = True
                     qb["detail"] = f"{host} · qBittorrent {body2.strip() or '?'}"
-                    st3, body3, _ = ssd_http(base + "/api/v2/app/preferences", headers={"Cookie": cookie}, timeout=10)
+                    st3, body3, _ = ssd_http(base + "/api/v2/app/preferences", headers=auth, timeout=10)
                     if st3 == 200:
                         try:
                             sp = str((json.loads(body3) or {}).get("save_path") or "")
@@ -2823,17 +2990,17 @@ def ssd_test_downloader(cfg):
                                 qb["hint"] = f"Default save path {sp}"
                         except (ValueError, AttributeError):
                             pass
-                    ssd_test_category(qb, cfg, base, cookie)
+                    ssd_test_category(qb, cfg, base, auth)
     return qb
 
 
-def ssd_test_category(qb, cfg, base, cookie):
+def ssd_test_category(qb, cfg, base, auth):
     """qBittorrent creates a category it doesn't have when a torrent asks for it, and the names are case sensitive: a typo in
     Discover → Settings would quietly make a new one. The connection test looks the push category up and says so."""
     category = ssd_category(cfg)
     if not category:
         return
-    st, body, _ = ssd_http(base + "/api/v2/torrents/categories", headers={"Cookie": cookie}, timeout=10)
+    st, body, _ = ssd_http(base + "/api/v2/torrents/categories", headers=auth, timeout=10)
     try:
         cats = json.loads(body) if st == 200 else None
     except ValueError:
@@ -3085,6 +3252,10 @@ def main():
             out = ssd_search(Stash(data.get("server_connection")), args)
         elif mode == "ssd_push":
             out = ssd_push(Stash(data.get("server_connection")), args)
+        elif mode == "ssd_meta_get":
+            out = ssd_meta_get(data.get("server_connection"), args)
+        elif mode == "ssd_meta_put":
+            out = ssd_meta_put(data.get("server_connection"), args)
         elif mode == "ssd_whisparr_profiles":
             out = ssd_whisparr_profiles(Stash(data.get("server_connection")), args)
         elif mode == "ssd_whisparr_status":

@@ -1,4 +1,4 @@
-/* stashDiscover – Discover page ("发现"), taken from the plugin stashDiscover 2.7.5 by ufousox007
+/* stashDiscover – Discover page ("发现"), taken from the plugin stashDiscover 2.9.7 by ufousox007
  * https://github.com/k6cc/stash-jav-tools/tree/main/stashDiscover  (used in Stash UI with the author's permission)
  *
  * Changes for Stash UI: no React shell (Stash UI calls SSD.discoverMount(root)), and the settings page has a block for the options
@@ -13,9 +13,10 @@
  * （可靠时序波次）；本文件只提供页面组件（window.SSD.discoverMount +
  * "ssd:discover-ready" 事件）与页内全部内容渲染。
  * 依赖：window.SSD（主 JS 导出的共享命名空间，见 stashDiscover.js 尾部）。
- * 设计规范：docs/stashdiscover-design.md（唯一事实源）。
- * 主题跟随：suiteTheme() 从页面采样派生 --sx-* token（移植自 LockdownI18n
- * 共享实现），换任何主题自动跟随；Flexoki 主题插件启用时用其精确值。
+ * 设计规范：docs/archive/stashdiscover/design.md（历史定稿）；当前开发上下文见
+ * docs/dev/stashdiscover/handoff.md。
+ * 主题跟随：--sx-* token 由主模块 stashDiscover.js 采样派生并挂在 :root
+ * （2026-11-30 从本文件搬出），本页只消费不生产。
  * ────────────────────────────────────────────────────────────────────────── */
 (function () {
   "use strict";
@@ -26,259 +27,35 @@
     return;
   }
   var tc = SSD.tc;
+  // 标签筛选（K1）：规则/面板与演员 tab 共用同一套实现，筛选函数由本页自己写
+  // （本页的卡片是 item 包装，tab 是 item.scene，两边的数据形状不一样）
+  var TF = SSD.tagFilter || null;
 
-  // ═══ Theme tokens (suiteTheme) ═══════════════════════════════════════════
-  // 颜色取自 Stash 当前展示的任何主题：无主题时从页面（背景/卡片/文本/静音文
-  // 本/主按钮）按 WCAG 对比度推算，面板自然融入 Stash 深色、浅色或自定义
-  // CSS；Flexoki 主题插件启用时直接用其精确值。语义色（红=危险、绿=成功、
-  // 黄=提醒、蓝=链接/信息）保留 Flexoki 色相并明暗适配：形状 3:1、文本 4.5:1。
-  //   T = suiteTheme({ id, scope, extra })  scope: 插件根选择器
-  //   T.start()   写入 scope { --sx-*: ... }，主题变化时重写
-  //   T.t         当前 token（#RRGGBB）
-  //   T.mode      "flexoki" | "dark" | "light"
-  //   T.on(fn)    主题变化回调
-  function suiteTheme(o) {
-    o = o || {};
-    const FLEX = {
-      bg: "#100F0F", bg2: "#1C1B1A", ui: "#282726", ui2: "#343331", ui3: "#403E3C", raise: "#2D2C2A", edge: "#48463F",
-      line: "#0D0C0C", line2: "#0B0A0A", deep: "#000000", slab: "#232120",
-      tx3: "#575653", tx2b: "#6F6E69", tx2: "#878580", tx1b: "#B7B5AC", tx: "#CECDC3", hi: "#E6E4D9", grey: "#9F9D96",
-      paper: "#FFFCF0", on: "#100F0F", acc: "#DA702C", "acc-tx": "#100F0F",
-    };
-    // 每个色相: [base 400, pressed 600, text 300, tint 200, deep 700]
-    const HUES = {
-      re: ["#D14D41", "#AF3029", "#E8705F", "#F89A8A", "#942822"], or: ["#DA702C", "#BC5215", "#EC8B49", "#F9AE77", "#9D4310"],
-      ye: ["#D0A215", "#AD8301", "#DFB431", "#ECCB60", "#8E6B01"], gr: ["#879A39", "#66800B", "#A9BA5A", "#BEC97E", "#536907"],
-      cy: ["#3AA99F", "#24837B", "#5ABDAC", "#87D3C3", "#1C6C66"], bl: ["#4385BE", "#205EA6", "#66A0C8", "#92BFDB", "#1A4F8C"],
-      pu: ["#8B7EC8", "#5E409D", "#A699D0", "#C4B9E0", "#4F3685"], ma: ["#CE5D97", "#A02F6F", "#E47DA8", "#F4A4C2", "#87285E"],
-    };
-    Object.keys(HUES).forEach((h) => { const v = HUES[h]; FLEX[h] = v[0]; FLEX[h + "-d"] = v[1]; FLEX[h + "-tx"] = v[2]; FLEX[h + "-l"] = v[3]; });
-    const STASH = { bg: "#202B33", surface: "#30404D", text: "#F5F8FA", muted: "#BFCCD6", primary: "#137CBD" };
-    const SHADOW = (k) => {
-      const a = (x) => "rgba(0,0,0," + +(x * k).toFixed(3) + ")";
-      return { sh: "0 1px 0 " + a(0.7) + ", 0 12px 24px -10px " + a(0.65), float: "0 1px 0 " + a(0.7) + ", 0 20px 50px -12px " + a(0.75),
-               well: "inset 0 2px 5px " + a(0.5) };
-    };
-
-    function parse(s) {
-      if (Array.isArray(s)) return s;
-      s = String(s || "").trim().toLowerCase();
-      if (s === "transparent") return [0, 0, 0, 0];
-      let m = /^#([0-9a-f]{3,8})$/.exec(s);
-      if (m) {
-        let h = m[1];
-        if (h.length === 3 || h.length === 4) h = h.split("").map((c) => c + c).join("");
-        if (h.length !== 6 && h.length !== 8) return null;
-        const n = (i) => parseInt(h.slice(i, i + 2), 16);
-        return [n(0), n(2), n(4), h.length === 8 ? n(6) / 255 : 1];
-      }
-      m = /^rgba?\(([^)]*)\)$/.exec(s);
-      if (m) {
-        const p = m[1].split(/[\s,/]+/).filter(Boolean);
-        if (p.length < 3) return null;
-        const ch = (v) => (/%$/.test(v) ? parseFloat(v) * 2.55 : parseFloat(v));
-        const al = p[3] === undefined ? 1 : /%$/.test(p[3]) ? parseFloat(p[3]) / 100 : parseFloat(p[3]);
-        const out = [ch(p[0]), ch(p[1]), ch(p[2]), al];
-        return out.some((x) => isNaN(x)) ? null : out;
-      }
-      m = /^color\(srgb\s+([^)]*)\)$/.exec(s);
-      if (m) {
-        const p = m[1].split(/[\s/]+/).filter(Boolean).map(parseFloat);
-        return p.length >= 3 && !p.some(isNaN) ? [p[0] * 255, p[1] * 255, p[2] * 255, p[3] === undefined ? 1 : p[3]] : null;
-      }
-      return null;
-    }
-    const clamp = (x) => Math.max(0, Math.min(255, Math.round(x)));
-    const hex = (c) => { c = parse(c); return c ? "#" + c.slice(0, 3).map((x) => clamp(x).toString(16).padStart(2, "0")).join("").toUpperCase() : null; };
-    const over = (c, base) => { c = parse(c); base = parse(base); const a = c[3]; return [0, 1, 2].map((i) => c[i] * a + base[i] * (1 - a)).concat(1); };
-    const mix = (a, b, w) => { a = parse(a); b = parse(b); return hex([0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * w)); };
-    function lum(c) {
-      c = parse(c);
-      const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-      return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
-    }
-    const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-    function fit(c, against, ratio, dark) {
-      const to = dark ? "#FFFFFF" : "#000000", worst = (x) => Math.min.apply(null, against.map((b) => contrast(x, b)));
-      let out = hex(c);
-      for (let i = 1; i <= 25 && worst(out) < ratio; i++) out = mix(c, to, i * 0.04);
-      return out;
-    }
-
-    function derive(s) {
-      s = s || {};
-      const pick = (v, d) => { const c = parse(v); return c && c[3] > 0 ? c : parse(d); };
-      const bg = hex(over(pick(s.bg, STASH.bg), "#000000"));
-      let tx = hex(over(pick(s.text, STASH.text), bg));
-      const dark = lum(bg) < lum(tx) || (lum(bg) < 0.18 && contrast(bg, tx) < 3);
-      if (contrast(tx, bg) < 4.5) tx = dark ? "#F5F8FA" : "#1C2127";
-      let ui = hex(over(pick(s.surface, parse(s.bg) ? bg : STASH.surface), bg));
-      if (contrast(ui, bg) < 1.04 || contrast(ui, bg) > 3 || (dark ? lum(ui) < lum(bg) : false)) ui = mix(bg, tx, dark ? 0.07 : 0.035);
-      if (!dark && contrast(ui, bg) < 1.04) ui = bg;
-      const t = { bg, ui, tx };
-      t.bg2 = dark ? mix(bg, ui, 0.5) : mix(ui, tx, 0.04);
-      t.ui2 = mix(ui, tx, dark ? 0.075 : 0.06);
-      t.ui3 = mix(ui, tx, dark ? 0.145 : 0.13);
-      const bd = parse(s.border);
-      if (bd && bd[3] > 0) { const b = hex(over(bd, ui)), r = contrast(b, ui); if (r > 1.1 && r < 3) t.ui3 = b; }
-      t.raise = dark ? mix(ui, tx, 0.03) : mix(ui, "#FFFFFF", 0.5);
-      t.edge = dark ? mix(ui, tx, 0.19) : mix(ui, "#FFFFFF", 0.7);
-      t.line = dark ? mix(bg, "#000000", 0.19) : mix(ui, tx, 0.2);
-      t.line2 = dark ? mix(bg, "#000000", 0.31) : mix(ui, tx, 0.22);
-      t.deep = dark ? "#000000" : mix(ui, tx, 0.25);
-      t.slab = dark ? mix(bg, tx, 0.07) : mix(bg, tx, 0.1);
-      t.hi = mix(tx, dark ? "#FFFFFF" : "#000000", 0.45);
-      t.tx1b = mix(tx, ui, 0.14);
-      const mu = parse(s.muted);
-      let tx2 = mix(tx, ui, 0.43);
-      if (mu && mu[3] > 0) { const m = hex(over(mu, ui)); if (contrast(m, ui) < contrast(tx, ui) * 0.92) tx2 = m; }
-      t.tx2 = fit(tx2, [ui, bg], 4.5, dark);
-      t.tx2b = mix(tx, ui, 0.57);
-      t.tx3 = mix(tx, ui, 0.66);
-      t.grey = fit(mix(tx, ui, 0.3), [ui, bg], 4.5, dark);
-      t.paper = FLEX.paper;
-      t.on = dark ? mix(bg, "#000000", 0.4) : "#FFFFFF";
-      Object.keys(HUES).forEach((h) => {
-        const v = HUES[h];
-        t[h] = fit(dark ? v[0] : v[1], [ui, bg], 3, dark);
-        t[h + "-d"] = dark ? v[1] : mix(t[h], "#000000", 0.2);
-        t[h + "-tx"] = fit(dark ? v[2] : v[1], [ui, bg], 4.5, dark);
-        t[h + "-l"] = fit(dark ? v[3] : v[4], [ui, bg], 4.5, dark);
-      });
-      const pr = parse(s.primary);
-      t.acc = pr && pr[3] > 0 ? fit(hex(over(pr, ui)), [ui], 3, dark) : t.or;
-      // 采样主色过暗（黑色系主题）→ 退回橙色，避免「加入库」等主按钮变黑（用户 2026-10-25）
-      if (lum(t.acc) < 0.09) t.acc = t.or;
-      // acc 在 HUES 循环之外单独赋值，`-d`（hover 深色）必须同处补齐：
-      // 缺它 → `.ssd-dp-btn.primary:hover` 的 background 计算为透明，
-      // 按钮 hover 时"发白变灰"（用户 2026-10-27 实测「全部已读」）
-      t["acc-d"] = mix(t.acc, "#000000", dark ? 0.2 : 0.14);
-      // 半透明主色底上的文字（tonal 按钮：搜索资源 / 详情 / 取关）。纯主色在
-      // 深色主题下对「13% 主色 + 深底」只有 3:1 上下，读起来发暗；dark 时混白
-      // 提到 4.5:1，light 时主色本身已够，直接沿用（用户 2026-11-05）。
-      t["acc-l"] = dark ? fit(mix(t.acc, "#FFFFFF", 0.25), [ui, bg], 4.5, true) : t.acc;
-      // 主按钮文字色（用户 2026-11-05）：对齐原生 .btn-primary —— 默认白字，
-      // 只有主色浅到白字读不清（< 3:1，例如浅黄/浅青主色）才换深墨色。
-      // 不能再拿 t.on 当深色候选：它在 light 主题下就等于 #FFF，于是只有
-      // 「白」与「白」两个分支，浅主色会掉成白底白字。
-      const accWhite = contrast(t.acc, "#FFFFFF");
-      const accInk = dark ? t.on : t.tx;
-      t["acc-tx"] = accWhite >= 3 || accWhite >= contrast(t.acc, accInk) ? "#FFFFFF" : accInk;
-      return t;
-    }
-
-    function tokensCss(t, mode, scope) {
-      const k = mode === "light" ? 0.3 : 1, sh = SHADOW(k);
-      const lines = Object.keys(t).map((n) => "--sx-" + n + ": " + t[n] + ";");
-      lines.push("--sx-k: " + k + ";", "--sx-sh: " + sh.sh + ";", "--sx-float: " + sh.float + ";", "--sx-well: " + sh.well + ";",
-                 "--sx-scheme: " + (mode === "light" ? "light" : "dark") + ";");
-      return (scope || ":root") + " {\n  " + lines.join("\n  ") + "\n}";
-    }
-
-    const T = { t: Object.assign({}, FLEX), mode: "flexoki", FLEX, HUES, STASH, parse, hex, over, mix, lum, contrast, fit, derive, tokensCss };
-    const subs = [];
-    let el = null, timer = 0, started = false, css = "";
-    T.on = (fn) => { subs.push(fn); return T; };
-
-    function flexokiOn() {
-      try { return !!getComputedStyle(document.documentElement).getPropertyValue("--fx-bg").trim(); } catch (_) { return false; }
-    }
-    function sample() {
-      const out = {};
-      const cs = (e) => getComputedStyle(e);
-      const b = document.body, h = document.documentElement;
-      const hb = parse(cs(h).backgroundColor), bb = b ? parse(cs(b).backgroundColor) : null;
-      let page = hb && hb[3] > 0 ? over(hb, STASH.bg) : null;
-      if (bb && bb[3] > 0) page = over(bb, page || STASH.bg);
-      if (page) out.bg = page;
-      if (b) out.text = cs(b).color;
-      if (!b) return out;
-      const box = document.createElement("div");
-      box.setAttribute("aria-hidden", "true");
-      box.style.cssText = "position:absolute;left:-9999px;top:0;width:10px;height:10px;visibility:hidden;pointer-events:none";
-      box.innerHTML = '<div class="card"><span class="text-muted">x</span><button type="button" class="btn btn-primary">x</button></div>';
-      b.appendChild(box);
-      try {
-        const card = box.firstChild, c = cs(card);
-        out.surface = c.backgroundColor;
-        if (parseFloat(c.borderTopWidth) > 0) out.border = c.borderTopColor;
-        out.muted = cs(card.firstChild).color;
-        out.primary = cs(card.lastChild).backgroundColor;
-        if (c.color) out.text = c.color;
-      } finally { box.remove(); }
-      return out;
-    }
-    function compute() {
-      if (flexokiOn()) {
-        const t = Object.assign({}, FLEX);
-        try {
-          const a = parse(getComputedStyle(document.documentElement).getPropertyValue("--fx-acc").trim());
-          if (a) t.acc = hex(a);
-        } catch (_) {}
-        return { t, mode: "flexoki" };
-      }
-      const t = derive(sample());
-      return { t, mode: lum(t.bg) < lum(t.tx) ? "dark" : "light" };
-    }
-    function apply() {
-      timer = 0;
-      let r;
-      try { r = compute(); } catch (e) { return; }
-      const next = tokensCss(r.t, r.mode, o.scope) + (o.extra ? "\n" + o.extra({ t: r.t, mode: r.mode, mix, fit, contrast }) : "");
-      T.t = r.t; T.mode = r.mode;
-      if (next === css && el && el.isConnected) return;
-      css = next;
-      if (!el || !el.isConnected) {
-        el = document.getElementById((o.id || "suite") + "-sx") || document.createElement("style");
-        el.id = (o.id || "suite") + "-sx";
-        document.head.appendChild(el);
-      }
-      el.textContent = css;
-      subs.forEach((fn) => { try { fn(T); } catch (_) {} });
-    }
-    const soon = () => { if (!timer) timer = setTimeout(apply, 120); };
-    T.refresh = apply;
-    T.start = () => {
-      if (started) return T;
-      started = true;
-      apply();
-      try {
-        const watchLink = (n) => { if (n && n.tagName === "LINK") n.addEventListener("load", soon, { once: true }); };
-        const mo = new MutationObserver((list) => {
-          for (const m of list) {
-            if (m.target === el || (el && el.contains(m.target))) continue;
-            if (m.addedNodes) m.addedNodes.forEach(watchLink);
-            soon();
-          }
-        });
-        mo.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "media", "href", "rel"] });
-        mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-bs-theme", "data-fx-accent"] });
-        if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-bs-theme"] });
-        document.querySelectorAll('link[rel~="stylesheet"]').forEach((n) => { if (!n.sheet) watchLink(n); });
-        const mq = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
-        if (mq && mq.addEventListener) mq.addEventListener("change", soon);
-      } catch (_) {}
-      return T;
-    };
-    return T;
-  }
-
-  // 发现页所有自绘元素都在 .ssd-dp-page 下；导航按钮与角标在 MainNavBar 里
-  // （P1 注入），主题 token 通过 scope 覆盖到两处。
-  // .ssd-modal 是场景详情弹窗（老 Modal，挂在 body 上）：它的「忽略」按钮要跟
-  // 演员弹层用同一套 token（用户 2026-10-30），所以一并纳入作用域。
-  var THEME = suiteTheme({
-    id: "ssd-dp",
-    scope: ".ssd-dp-page, .ssd-nav-item, .ssd-dp-modal, .ssd-modal",
-  });
 
   // ═══ P2: 数据管线（设计文档 §4/§5，binge 已验证模式）═════════════════════
-  var BOX_TIMEOUT = SSD.BOX_TIMEOUT_MS || 25000;
+  // 总览一进来就同时发 4 个数据集，全站榜/演员榜会跟整屏扫描的那两条大请求
+  // 抢同一条 3 并发通道和带宽：轻查询平时 1.5–6s，被压着时实测破 15s。
+  // 慢主要是源与节点链路，不是体积（用户实测同一批数据 4–13s 波动），所以给
+  // 一到两倍余量即可；再宽只是把「慢」变成「等更久才失败」。
+  var BOX_TIMEOUT = 20000;
+  // 整屏扫描（100 位演员一批 / 工作室分页）单次回几百条场景。旧注释记「100 位
+  // 12–30s」，2026-12-02 实测那是慢链路在下载响应体：全速单批 1.7–4.4s、2 Mbps
+  // 约 25s，耗时大头是体积不是源端计算（去演员头像后一批 2.83MB → 0.80MB）。
+  // 35s 覆盖实测上沿，体积下来后也不收紧 —— 15s 在 2 / 1 Mbps 下两次尝试都被掐断。
+  // 超时即判失败、不再重试：剩余预算放不下完整一次，重试只是把失败推迟 10 秒
+  // （实测 46.2s → 35.0s，判定见 stashDiscover.js 的 retryWaitFor）。
+  var BOX_TIMEOUT_HEAVY = 35000;
   var PERFORMER_BATCH = 100;      // §4.1 演员分批
   var BATCH_CONCURRENCY = 3;      // binge 实测：3 宽并发对源友好且冷加载快
   var BOX_PAGE_SIZE = 1000;       // 实测源不封顶 per_page；count 制终止兼容偷降源的盒
   var BOX_MAX_PAGES = 50;
-  var TRENDING_PER_PAGE = 30;     // §5 热门榜
+  // §5 热门榜取头部 100 条（源端单页上限），仍只发 page:1、不翻页 —— 提升只加
+  // 单次 payload，请求次数不变。实测 30→100：javstash 2.91s→2.93s / 58→195KB，
+  // stashdb 1.86s→2.47s / 130→411KB；slim 后缓存约 117K 字符，占单键预算 3.2%。
+  var TRENDING_PER_PAGE = 100;
+  // 累计热度榜（K3）：POPULARITY 是「在 stash-box 上匹配过该场景的用户数」，
+  // 也是源端单页 100 的上限 —— 取前 100 就够做榜，不再翻页
+  var POPULAR_PER_PAGE = 100;
   var STUDIO_PAGE_SIZE = 100;     // §4.6 工作室管线
   // 显示上限（设置页可改；分组/详情内不受限 — 用户 2026-10-25 第七轮）
   function capPerActor() { return Math.max(1, toNum(dpPrefs().capPerActor, 2)); }
@@ -291,14 +68,45 @@
   var CACHE_SCENES_CAP = 4000;
   var LS_PREFIX = "SSD:dp:";
 
-  // ── 2.0 设置与数据源（§3.6/§4.5）──────────────────────────────────────────
-  // yml 设置（服务端）负责低频项；localStorage 偏好（P6 弹窗写）负责其余。
-  function dpPrefs() {
+  // 读不出来的键要删掉（用户 2026-11-27 回归 F6/F7）：留着只会永久占配额、
+  // 每次进入都白 parse 一次，而且偏好坏了会静默失效且无法自愈。
+  function purgeBadKey(key, raw, tag) {
+    try { localStorage.removeItem(key); } catch (_) {}
+    console.warn("[SSD] dropped unreadable key " + key + " (" + tag + ", " + String(raw || "").length + " chars)");
+  }
+
+  // 启动时整片扫一遍：主 JS 和本文件都会往 SSD:dp:* 里写，逐个 reader 打补丁容易漏，
+  // 这里一次性把解析不了的键清掉（F6 的兜底）。
+  function sweepBadDpKeys() {
+    var n = 0;
     try {
-      var raw = localStorage.getItem(LS_PREFIX + "prefs");
-      var p = raw ? JSON.parse(raw) : null;
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf(LS_PREFIX) !== 0) continue;
+        var raw = localStorage.getItem(k);
+        if (!raw) continue;
+        try { JSON.parse(raw); } catch (e) { localStorage.removeItem(k); n++; }
+      }
+    } catch (_) {}
+    if (n) console.warn("[SSD] dropped " + n + " unreadable SSD:dp key" + (n === 1 ? "" : "s") + " on boot");
+  }
+
+  // ── 2.0 设置与数据源（§3.6/§4.5）──────────────────────────────────────────
+  // yml 设置（服务端）负责低频项；这份 prefs 是发现页弹窗写的，经主 JS 的
+  // SSD.dpSharedPrefs 同步到 plugin-data（2026-12-02），本地只当镜像。
+  function dpPrefs() {
+    var key = LS_PREFIX + "prefs";
+    var raw;
+    try { raw = localStorage.getItem(key); } catch (_) { return {}; }
+    if (!raw) return {};
+    try {
+      var p = JSON.parse(raw);
       return (p && typeof p === "object") ? p : {};
-    } catch (_) { return {}; }
+    } catch (err) {
+      // 坏了一份偏好就永远读不回用户自己的设置，删掉让它回默认（F7）
+      purgeBadKey(key, raw, "prefs json");
+      return {};
+    }
   }
 
   function toNum(v, dflt) {
@@ -306,8 +114,49 @@
     return isNaN(n) ? dflt : n;
   }
 
+  // ── 性别偏好（2026-11-28）────────────────────────────────────────────────
+  // 一份偏好管六处：近期热门 / 累计热门 / 共同出演 / 热门演员榜 / 工作室场景
+  // 的可见性，以及入库时写入哪些演员。默认「女 + 跨女」—— 必须和 v2.9.0 之前
+  // 热门演员榜里硬编码的那两个值一致，否则老用户升级后榜单会突然换一批人。
+  var GENDERS_DEFAULT = ["FEMALE", "TRANSGENDER_FEMALE"];
+  // 图标参考 binge 的 GenderIcon：手绘 24×24、1.8 描边、currentColor —— 字符版
+  // 「⚧♀」在设置页会挤成两个字形（用户 2026-11-28：「不好看」），所以换 SVG。
+  var GENDER_SVG = {
+    FEMALE: '<g><circle cx="12" cy="9" r="4.5"/><path d="M12 13.5v7"/><path d="M9 17.5h6"/></g>',
+    MALE: '<g><circle cx="10" cy="14" r="4.5"/><path d="M13.2 10.8L20 4"/><path d="M14 4h6v6"/></g>',
+    TRANSGENDER_FEMALE: '<g><circle cx="12" cy="11" r="4"/><path d="M12 15v6"/><path d="M9.5 18.5h5"/>' +
+      '<path d="M9.1 8.1L5 4"/><path d="M5 4h3.5M5 4v3.5"/></g>',
+    TRANSGENDER_MALE: '<g><circle cx="10" cy="14" r="4"/><path d="M12.8 11.2L20 4"/><path d="M14 4h6v6"/>' +
+      '<path d="M14.5 9.5l3 3"/></g>',
+    NON_BINARY: '<g><circle cx="12" cy="12" r="4"/><path d="M12 3v5"/><path d="M12 16v5"/></g>',
+  };
+  function genderIconSvg(g) {
+    return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (GENDER_SVG[g] || "") + "</svg>";
+  }
+  var GENDER_OPTS = [
+    { value: "FEMALE", zh: "女性", en: "Female" },
+    { value: "MALE", zh: "男性", en: "Male" },
+    { value: "TRANSGENDER_FEMALE", zh: "跨性别女性", en: "Trans female" },
+    { value: "TRANSGENDER_MALE", zh: "跨性别男性", en: "Trans male" },
+    { value: "NON_BINARY", zh: "非二元", en: "Non-binary" },
+  ];
+  function isValidGender(g) {
+    for (var i = 0; i < GENDER_OPTS.length; i++) if (GENDER_OPTS[i].value === g) return true;
+    return false;
+  }
+  // 解析顺序：缺省 / 空数组 / 全是脏值 → 回默认（不能让一次坏写入把功能永久关死）
+  function genderFilterPrefs(p) {
+    var a = (p || dpPrefs()).genderFilter;
+    if (!Array.isArray(a)) return GENDERS_DEFAULT.slice();
+    var ok = a.filter(isValidGender);
+    return ok.length ? ok : GENDERS_DEFAULT.slice();
+  }
+
   // 发现页回看窗口（用户 2026-10-26）：总览短窗、演员 tab 长窗，两者独立。
-  // 发现页窗口持久化在 localStorage（发现页「设置」）；演员 tab 仍用插件设置。
+  // 发现页窗口是 prefs 里的 key（镜像在 localStorage，随设置同步到服务器）；
+  // 演员 tab 仍用插件设置。
   var DP_LOOKBACK_DEFAULT = 30;
   function dpRecentDays() {
     var v = toNum(dpPrefs().recentDays, DP_LOOKBACK_DEFAULT);
@@ -351,8 +200,7 @@
     var wanted = prefs.source || (ymlSettings && ymlSettings.preferredBox) || "";
     var pick = null;
     if (wanted) {
-      // endpoint 才是唯一键；name 分支只为兼容旧版本存下的值（也可能是
-      // yml preferredBox，那里本来就是域名片段）
+      // endpoint 才是唯一键；name 分支服务 yml preferredBox（那里写的是域名片段）
       for (var i = 0; i < boxes.length; i++) {
         if (boxes[i].endpoint === wanted) { pick = boxes[i]; break; }
       }
@@ -372,8 +220,8 @@
 
   // ── 2.6 会话级本地查询 memo（refresh / SCENE_SAVED_EVENT 时失效）─────────
   var _memo = { linked: {}, owned: null, studios: null };
-  // 入库后 ownedKeys 变了：光清内存不够，local.v1 里那份旧快照（无 TTL）会被
-  // loadLinkedOwned 直接读回来 —— 表现就是「已经入库的片还在最新里挂着」。
+  // 入库后 ownedKeys 变了：光清内存不够，owned.v1 里那份旧快照会被 loadLinkedOwned
+  // 直接读回来 —— 表现就是「已经入库的片还在最新里挂着」。置脏即跳过磁盘快照。
   var _localDirty = false;
 
   function invalidateLocalMemos() {
@@ -385,7 +233,8 @@
   function loadLinkedPerformers(endpoint) {
     if (_memo.linked[endpoint]) return _memo.linked[endpoint];
     var p = SSD.callGQL(
-      "query{findPerformers(filter:{per_page:-1}){performers{id name favorite image_path stash_ids{endpoint stash_id}}}}"
+      // gender（2026-11-28）：性别偏好要「不符的演员干脆不查」，得先知道本地演员的性别
+      "query{findPerformers(filter:{per_page:-1}){performers{id name favorite image_path gender stash_ids{endpoint stash_id}}}}"
     ).then(function (data) {
       var out = [];
       var perfs = (((data || {}).findPerformers || {}).performers) || [];
@@ -396,6 +245,7 @@
             out.push({
               localId: String(p2.id), stashId: String(ids[i].stash_id),
               name: p2.name || "", image: p2.image_path || null, favorite: !!p2.favorite,
+              gender: p2.gender || "",
             });
             break;
           }
@@ -408,8 +258,15 @@
     return p;
   }
 
+  // 番号判重开关（yml codeDedupe，默认关）：关着时「库里同番号」不算已拥有。
+  // 主 JS 负责解析设置并缓存，这里只读同步判定值 —— 每轮管线取一次即可。
+  function codeDedupeOn() {
+    try { return !!(SSD && SSD.codeDedupeOn && SSD.codeDedupeOn()); } catch (_) { return false; }
+  }
+
   // 全库已拥有键（§4.3 双键）：stash_id_endpoint NOT_NULL 一次性扫（binge 实测：
   // 131k 场景库 2.64MB/1.19s，不加过滤反而 4.47MB/12s）
+  // code 键照建不误，用不用由 codeDedupeOn() 在比较处决定（开关切换不必重扫）。
   function loadOwnedKeys() {
     if (_memo.owned) return _memo.owned;
     var p = SSD.callGQL(
@@ -466,7 +323,7 @@
       endpoint: box.endpoint,
       boxName: box.name,
       // 主 JS openModal/handleSaveScene/handleSearchResources 需要 box
-      // （api_key 供 fetchBoxSceneDetail 与演员年龄查询），_dp 标记让
+      // （api_key 供演员年龄查询等按需请求），_dp 标记让
       // handleSaveScene 走"发现页条目"分支（不回退到当前演员页上下文）。
       box: { name: box.name, endpoint: box.endpoint, api_key: box.apiKey || "" },
       _dp: true,
@@ -477,7 +334,7 @@
 
   // 一批演员（≤100）的新场景：date GREATER_THAN + performers INCLUDES，懒分页。
   // null = 该批失败（调用方不得把部分结果当全量缓存）；[] = 确实没有。
-  function fetchScenesBatch(box, performerStashIds, sinceIsoDate) {
+  function fetchScenesBatch(box, performerStashIds, sinceIsoDate, prio) {
     var out = [];
     var page = 1;
     function one() {
@@ -489,9 +346,10 @@
         };
         // 0 = 不限：不带日期过滤（GraphQL 的 date.value 不允许 null）
         if (sinceIsoDate) input.date = { value: sinceIsoDate, modifier: "GREATER_THAN" };
-        // TPDB 的 queryScenes 恒返回空 → 内部自动切 REST（按演员逐个取并筛日期）
-        return SSD.callBoxSceneList(box, input, BOX_TIMEOUT);
-      });
+        // TPDB 的 queryScenes 恒返回空 → 内部自动切 REST：整批演员写成
+        // performers[整数] 多个键（值被忽略、只认键）一次取回，再本地筛日期
+        return SSD.callBoxSceneList(box, input, BOX_TIMEOUT_HEAVY);
+      }, prio);
     }
     function next(qs) {
       if (!qs || !qs.scenes) return null; // 无应答 ≠ 空结果（binge 教训）
@@ -511,9 +369,43 @@
   // 会话内 in-flight 去重（binge 模式）。
   var _newScenesFlight = null;
 
-  function fetchNewScenesForPerformers(box, performerStashIds, sinceIsoDate, onProgress) {
+  // 批级暂存（2026-12-02）：批次中间失败时，已成功的批留在内存，重试只补失败批。
+  // 整体仍是 all-or-nothing（有失败 → 返回 null，不渲染部分结果、不写 IndexedDB），
+  // 这份只是「重试时的起跑线」：10 分钟过期、页面重载即清空。
+  var _batchStore = Object.create(null);   // batchKey → { at, scenes }
+  var BATCH_STORE_TTL_MS = 10 * 60 * 1000;
+  var BATCH_STORE_MAX = 60;                // 9 批 × 几个源/窗口，兜住内存
+
+  function batchStoreKey(host, since, batch) {
+    // 含具体 ID 而不是只记个数：忽略 A、取消忽略 B 后数量不变，旧结果不能顶新请求
+    return host + "|" + since + "|" + batch.slice().sort().join(",");
+  }
+  function batchStoreGet(host, since, batch) {
+    var k = batchStoreKey(host, since, batch), hit = _batchStore[k];
+    if (!hit) return null;
+    if (Date.now() - hit.at > BATCH_STORE_TTL_MS) { delete _batchStore[k]; return null; }
+    return hit;
+  }
+  function batchStorePut(host, since, batch, scenes) {
+    _batchStore[batchStoreKey(host, since, batch)] = { at: Date.now(), scenes: scenes };
+    var keys = Object.keys(_batchStore);
+    if (keys.length > BATCH_STORE_MAX) {
+      keys.sort(function (a, b) { return _batchStore[a].at - _batchStore[b].at; });
+      keys.slice(0, keys.length - BATCH_STORE_MAX).forEach(function (k) { delete _batchStore[k]; });
+    }
+  }
+  // 点刷新要的是新数据：这批暂存是从旧场景派生的，整源作废（重试不清）
+  function batchStoreClear(host) {
+    Object.keys(_batchStore).forEach(function (k) {
+      if (!host || k.indexOf(host + "|") === 0) delete _batchStore[k];
+    });
+  }
+
+  function fetchNewScenesForPerformers(box, performerStashIds, sinceIsoDate, onProgress, prio) {
     if (!performerStashIds.length) return Promise.resolve([]);
-    var key = box.host + "|" + sinceIsoDate + "|" + performerStashIds.length;
+    // 键要含「具体是哪些演员」，不能只数个数：忽略 A、取消忽略 B 之后数量不变，
+    // 会命中上一次还在飞的请求，拿回旧结果（缺 B、多 A 的片）。
+    var key = box.host + "|" + sinceIsoDate + "|" + performerStashIds.join(",");
     if (_newScenesFlight && _newScenesFlight.key === key) return _newScenesFlight.value;
     var p = (function () {
       var batches = [];
@@ -523,18 +415,34 @@
       var merged = [];
       var idx = 0;
       var done = 0;
+      var total = batches.length;
+      // 进度从「已暂存的批数」起跳：重试时看到 7/9 而不是 0/9
+      batches.forEach(function (b) { if (batchStoreGet(box.host, sinceIsoDate, b)) done++; });
+      if (done && onProgress) onProgress(done, total);
+      // 一批：命中暂存直接用，否则取回来整批写入（失败不写，留给下一次重试）
+      function runBatch(b) {
+        var hit = batchStoreGet(box.host, sinceIsoDate, b);
+        if (hit) return Promise.resolve({ cached: true, scenes: hit.scenes });
+        return fetchScenesBatch(box, b, sinceIsoDate, prio).then(function (scenes) {
+          if (scenes != null) batchStorePut(box.host, sinceIsoDate, b, scenes);
+          return { cached: false, scenes: scenes };
+        });
+      }
       function runWave() {
         if (idx >= batches.length) return merged;
         var wave = [];
         for (var w = 0; w < BATCH_CONCURRENCY && idx < batches.length; w++) wave.push(batches[idx++]);
-        return Promise.all(wave.map(function (b) { return fetchScenesBatch(box, b, sinceIsoDate); })).then(function (results) {
+        return Promise.all(wave.map(runBatch)).then(function (results) {
+          var fresh = 0;
           for (var r = 0; r < results.length; r++) {
-            if (results[r] == null) return null; // 部分失败 → 整体 null
-            merged = merged.concat(results[r]);
+            // 部分失败 → 整体 null。已成功的批留在暂存里，重试只补失败的那几批
+            if (results[r].scenes == null) return null;
+            merged = merged.concat(results[r].scenes);
+            if (!results[r].cached) fresh++;
           }
-          done += wave.length;
+          done = Math.min(total, done + fresh);
           // 4a：批量进度（用户 2026-10-26），仅用于加载态文案，不影响数据
-          if (onProgress) onProgress(done, batches.length);
+          if (onProgress) onProgress(done, total);
           return runWave();
         });
       }
@@ -554,19 +462,32 @@
     return p;
   }
 
-  // §5 热门榜：TRENDING 全站原样（不过滤库内演员、无日期窗），30 条
-  function fetchTrendingScenes(box) {
+  // §5 热门榜：TRENDING 全站原样（不过滤库内演员、无日期窗），取头部 100 条
+  function fetchTrendingScenes(box, prio) {
     return SSD.boxRateLimiter.submit(function () {
       return SSD.callBoxSceneList(box, {
         sort: "TRENDING", direction: "DESC", page: 1, per_page: TRENDING_PER_PAGE,
       }, BOX_TIMEOUT);
-    }).then(function (qs) {
+    }, prio).then(function (qs) {
+      return (qs && qs.scenes) || null; // null = 失败
+    });
+  }
+
+  // §5 累计热度榜（K3）：POPULARITY 排序，前 100 条。sinceIsoDate 有值时只看
+  // 那天（含）之后发行的场景 —— source 的 date 条件是严格大于，所以传前一天
+  // （与演员/工作室 tab 同一套 drDayBefore，别各写一份）
+  function fetchPopularScenes(box, sinceIsoDate, prio) {
+    return SSD.boxRateLimiter.submit(function () {
+      var input = { sort: "POPULARITY", direction: "DESC", page: 1, per_page: POPULAR_PER_PAGE };
+      if (sinceIsoDate && SSD.range) input.date = { value: SSD.range.dayBefore(sinceIsoDate), modifier: "GREATER_THAN" };
+      return SSD.callBoxSceneList(box, input, BOX_TIMEOUT);
+    }, prio).then(function (qs) {
       return (qs && qs.scenes) || null; // null = 失败
     });
   }
 
   // §4.6 工作室新发布：收藏工作室单查询 studios INCLUDES + date 窗，懒分页
-  function fetchStudioScenes(box, studioStashIds, sinceIsoDate) {
+  function fetchStudioScenes(box, studioStashIds, sinceIsoDate, prio) {
     var out = [];
     var page = 1;
     function one() {
@@ -576,14 +497,17 @@
           studios: { value: studioStashIds, modifier: "INCLUDES" },
           sort: "DATE", direction: "DESC",
           page: page, per_page: STUDIO_PAGE_SIZE,
-        }, BOX_TIMEOUT);
-      });
+        }, BOX_TIMEOUT_HEAVY);
+      }, prio);
     }
     function next(qs) {
       if (!qs || !qs.scenes) return null;
       qs.scenes.forEach(function (s) { out.push(s); });
       if (qs.count != null && out.length >= qs.count) return out;
       if (qs.scenes.length === 0 || qs.hasMore === false) return out;
+      // 与 fetchScenesBatch 同一个硬上限：源忽略 page 参数（每页都回同样的
+      // 满页）时，光靠 count 终止会一直翻下去 —— 界面就是无限转圈
+      if (page >= BOX_MAX_PAGES) return out;
       page++;
       return one().then(next);
     }
@@ -592,10 +516,10 @@
 
   // §3.5 发现演员·热门演员榜（复用 binge getTrendingStashDBPerformers）：
   // 宽页不带 gender（实测 1.5s vs 6-19s）→ 本地过滤 → 不足 12 才按性别逐查（20s）
-  function fetchTrendingPerformers(box, perPage, genders) {
+  function fetchTrendingPerformers(box, perPage, genders, prio) {
     perPage = perPage || 24;
     var allowed = {};
-    (genders && genders.length ? genders : ["FEMALE"]).forEach(function (g) { allowed[g] = true; });
+    (genders && genders.length ? genders : GENDERS_DEFAULT).forEach(function (g) { allowed[g] = true; });
     function shape(rows) {
       return rows.map(function (r) {
         return {
@@ -626,7 +550,7 @@
       return SSD.callBoxPerformerList(box,
         { sort: "LAST_SCENE", direction: "DESC", page: 1, per_page: Math.max(perPage * 3, 90) },
         BOX_TIMEOUT);
-    }).then(function (data) {
+    }, prio).then(function (data) {
       var rows = ((data || {}).performers) || [];
       var kept = rows.filter(function (r) { return r.gender && allowed[r.gender]; });
       if (kept.length >= Math.min(perPage, 12)) {
@@ -641,7 +565,7 @@
           return SSD.callBoxPerformerList(box,
             { gender: g, sort: "LAST_SCENE", direction: "DESC", page: 1, per_page: perPage },
             20000);
-        }).then(function (d) {
+        }, prio).then(function (d) {
           return ((d || {}).performers) || [];
         }).catch(function () { return []; });
       })).then(function (perGender) { return { performers: interleave(perGender), degraded: true }; });
@@ -649,9 +573,63 @@
   }
 
   // ── 2.3 SWR 缓存（localStorage，按源 host + 窗口参数分键）────────────────
+  // 键版本与 payload 版本是两件事，别混用（2026-11-28 踩过）：
+  // 键版本决定「这份缓存还算不算数」，payload 版本决定「存进去的结构怎么还原」。
+  // sweepOrphanCaches 一度拿 CACHE_FMT(3) 去比对键尾 .vN，升到 .v4 后每次启动都
+  // 把刚落盘的 v4 当孤儿删掉 —— 表现是刷新一次全量重拉、缓存永远写不进。
+  var CACHE_KEY_VER = 7;
+  // .v7（2026-12-02）：批量场景查询不再带演员头像，perfIndex.i 只剩 TPDB / 旧缓存
+  // 才有 —— 不升版会读到「先有图后没图」的过渡数据（同一份缓存里一半条目带头像）。
+  // .v6（2026-11-28）：perfIndex 增 gender、场景增 production_date、条目记 genderFilter
+  // —— 缺 gender 的旧缓存会让性别偏好把整屏当「未知」剪空（见 cacheGenderCovers）
+  // .v5（2026-11-28）：perfIndex 增 gender（演员按 stashId 去重只存一次，见 slimSceneForCache）
+  // —— v4 的索引只有名字和首图，还原出来的演员没有性别，性别偏好会把整屏场景当「未知」剪掉
+  // .v4（2026-11-28）：场景增 gender（在 performers 上）/ director / production_date
+  // （弹窗不再单独打 findScene，全靠列表字段；旧缓存缺这些值）
   // .v3（2026-10-29）：工作室查询场景的 studio 归位到被查工作室，旧缓存里是子站点 id
   // .v2（2026-10-25）：场景数据 performers 增 images 字段，旧缓存无共同出演头像
-  function cacheKey(host, family) { return LS_PREFIX + host + ":" + family + ".v3"; }
+  function cacheKey(host, family) { return LS_PREFIX + host + ":" + family + ".v" + CACHE_KEY_VER; }
+
+  // 升版后旧 key 不会再被读，但会一直占着 localStorage（实测 12 个 .v3，几百 KB）。
+  // 配额被它们吃满时，用户的设置就存不进去（§F7 那个「本地存储已满」提示）。
+  // 判据直接复用 sweepOrphanCaches（只认 <host>:<family>.vN 五个家族 —— 场景四族
+  // 加 coAvatar，且只保留当前键版本）—— 早先这里用 /\.v[123]$/ 图省事，会把
+  // owned.v1 / linked.v1 / follow.v1 / unread.v1 / poll.v1 这些是用户数据与页面
+  // 状态（后两条还要同步读），不在这套版本清扫的范围内（2026-12-02 起 owned /
+  // linked / trendingPerf / coAvatar 都在 IDB，但键名不变，清扫逻辑照旧只认家族名）。
+  function purgeOldCacheVersions() {
+    var r = sweepOrphanCaches();
+    if (r.removed) console.info("[SSD] cache: dropped " + r.removed + " pre-v" + CACHE_KEY_VER + " key(s)");
+  }
+
+  // 小对象缓存搬到 IDB 之后的一次性清扫：还留在 localStorage 里的
+  // owned.v1 / linked.v1 / trendingPerf.* / coAvatar.vN 全部搬进 IDB 再删旧键。
+  // 只在启动跑一次；搬不进的（坏 JSON）原样留着，由各自的读取路径兜底。
+  function migrateSmallCaches() {
+    var list = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf(LS_PREFIX) !== 0) continue;
+        var m = /^(.+):(owned\.v1|linked\.v1|trendingPerf\..+|coAvatar\.v\d+)$/
+          .exec(k.slice(LS_PREFIX.length));
+        if (!m) continue;
+        var raw = localStorage.getItem(k);
+        if (!raw) continue;
+        var obj = null;
+        try { obj = JSON.parse(raw); } catch (_) { continue; }
+        if (!obj || typeof obj !== "object") continue;
+        list.push({ key: k, host: m[1], family: m[2].split(".")[0], obj: obj });
+      }
+    } catch (_) { return; }
+    if (!list.length) return;
+    Promise.all(list.map(function (it) {
+      return idbJsonPut(it.key, it.host, it.family, it.obj);
+    })).then(function (rs) {
+      var n = rs.filter(Boolean).length;
+      if (n) console.info("[SSD] cache: migrated " + n + " small localStorage entr" + (n === 1 ? "y" : "ies") + " into IndexedDB");
+    }).catch(function () {});
+  }
 
   // 读时 shape 校验（§14.1 学 binge）：坏数据当缓存未命中，比抛异常炸整页好。
   // 逐条筛掉形状不对的场景（id 必须是能当键用的字符串），整份都坏才当 miss ——
@@ -674,30 +652,57 @@
     return e;
   }
 
-  function cacheRead(host, family, wantSince) {
+  // 性别偏好只在「按演员查」的 newScenes 上改变查询输入（不符的演员直接不查），
+  // 于是那份缓存天生只覆盖「当时勾的那几档」。放宽偏好时旧缓存里根本没有新档的片，
+  // 剪枝管线也变不出来 —— 必须当未命中重拉；收紧则旧缓存是超集，命中后照常再剪。
+  function cacheGenderCovers(entry, wantGenders) {
+    if (!wantGenders || !wantGenders.length) return true;
+    var had = entry && entry.genderFilter;
+    if (!Array.isArray(had)) return true;   // 没记来源偏好的老条目：当可用（顶层会再剪一遍）
+    for (var i = 0; i < wantGenders.length; i++) {
+      if (had.indexOf(wantGenders[i]) < 0) return false;
+    }
+    return true;
+  }
+
+  function cacheRead(host, family, wantSince, wantGenders) {
+    var key = cacheKey(host, family), raw;
+    try { raw = localStorage.getItem(key); } catch (_) { return null; }
+    if (!raw) return null;
     try {
-      var raw = localStorage.getItem(cacheKey(host, family));
-      if (!raw) return null;
       var e = saneCacheEntry(JSON.parse(raw));
-      if (!e) return null;
+      if (!e) { purgeBadKey(key, raw, "cache shape"); return null; }
       if (wantSince && e.sinceIsoDate !== wantSince) return null;
       var age = Date.now() - (e.fetchedAt || 0);
       if (age < 0 || age > CACHE_TTL_MS) return null;
-      return hydrateCacheEntry(e);
-    } catch (_) { return null; }
+      if (!cacheGenderCovers(e, wantGenders)) return null;
+      var h = hydrateCacheEntry(e);
+      if (!h) { purgeBadKey(key, raw, "cache fmt"); return null; }
+      return h;
+    } catch (err) {
+      purgeBadKey(key, raw, "cache json");
+      return null;
+    }
   }
 
   // SWR 陈旧读：忽略 since/TTL，只卡 7d 上限——给"先进缓存立刻可看"路径
-  function cacheReadStale(host, family) {
+  function cacheReadStale(host, family, wantGenders) {
+    var key = cacheKey(host, family), raw;
+    try { raw = localStorage.getItem(key); } catch (_) { return null; }
+    if (!raw) return null;
     try {
-      var raw = localStorage.getItem(cacheKey(host, family));
-      if (!raw) return null;
       var e = saneCacheEntry(JSON.parse(raw));
-      if (!e) return null;
+      if (!e) { purgeBadKey(key, raw, "cache shape"); return null; }
       var age = Date.now() - (e.fetchedAt || 0);
       if (age < 0 || age > CACHE_STALE_MAX_MS) return null;
-      return hydrateCacheEntry(e);
-    } catch (_) { return null; }
+      if (!cacheGenderCovers(e, wantGenders)) return null;
+      var h = hydrateCacheEntry(e);
+      if (!h) { purgeBadKey(key, raw, "cache fmt"); return null; }
+      return h;
+    } catch (err) {
+      purgeBadKey(key, raw, "cache json");
+      return null;
+    }
   }
 
   // 缓存投影：写入前裁掉卡片/统计用不到的字段。
@@ -718,15 +723,23 @@
   // 「有没有 tagDict」区分，两代 payload 在同一 fmt 下共存（老条目 12h 内被覆盖）。
   var CACHE_FMT = 3;                // 3 = 演员走 perfIndex 去重、标签走 tagDict 下标
 
-  // 读取时把 perfIndex / tagDict 还原成上层熟悉的结构，与旧格式一致
+  // 读取时把 perfIndex / tagDict 还原成上层熟悉的结构，与旧格式一致。
+  // fmt 不认识时返回 null（上层当 miss 重拉）：这时 scenes[].performers 还是
+  // stashId 字符串数组、tags 还是数字下标，硬交给上层会读成「未命名演员 +
+  // 无标签」，比一次重拉糟得多。
   function hydrateCacheEntry(e) {
-    if (!e || e.fmt !== CACHE_FMT) return e;
+    if (!e) return null;
+    if (e.fmt !== CACHE_FMT) {
+      console.warn("[SSD] cache: fmt " + e.fmt + " != " + CACHE_FMT + ", treating as miss");
+      return null;
+    }
     var idx = e.perfIndex || {};
     (e.scenes || []).forEach(function (sc) {
       if (!sc || !sc.performers) return;
       sc.performers = sc.performers.map(function (pid) {
         var p = idx[String(pid)] || {};
         var o = { performer: { id: pid, name: p.n || "" } };
+        if (p.g) o.performer.gender = p.g;
         if (p.i) o.performer.images = [{ url: p.i }];
         return o;
       });
@@ -757,6 +770,7 @@
       var id = String(pf.id);
       if (!perfIndex[id]) {
         perfIndex[id] = { n: pf.name || "" };
+        if (pf.gender) perfIndex[id].g = pf.gender;
         if (pf.images && pf.images[0] && pf.images[0].url) perfIndex[id].i = pf.images[0].url;
       }
       perf.push(id);
@@ -773,7 +787,8 @@
     });
     return {
       id: sc.id, title: sc.title, code: sc.code,
-      release_date: sc.release_date, duration: sc.duration, director: sc.director,
+      release_date: sc.release_date, production_date: sc.production_date,
+      duration: sc.duration, director: sc.director,
       details: sc.details ? String(sc.details).slice(0, CACHE_DETAILS_CHARS) : sc.details,
       studio: sc.studio ? { id: sc.studio.id, name: sc.studio.name } : sc.studio,
       performers: perf, tags: tags, images: imgs,
@@ -781,7 +796,195 @@
     };
   }
 
-  function cacheWrite(host, family, sinceIsoDate, scenes) {
+  // ── 2.3b 缓存落盘：IndexedDB + gzip（2026-12-01）───────────────────────
+  // localStorage 给一个源只剩 5MB 量级配额，1844 条就要 3MB（实测），换个源或
+  // 多存一档就写不进；而且 setItem 是同步的，每次写都在主线程上做一遍 3MB 的
+  // 字符串序列化 + 拷贝。改成 IndexedDB：容量按磁盘算（本层给 32MB 上限 + 最旧
+  // 淘汰），写入异步不卡渲染；有 CompressionStream 就先 gzip（3MB JSON 压到
+  // 约 0.3MB），没有就存原文。旧 localStorage 键首次启动整批迁移、迁完删除。
+  // 读写接口对外仍是 Promise；DOM 里没有任何一处直接碰 localStorage 缓存键。
+  var IDB_NAME = "ssdDiscoverCache", IDB_STORE = "cache", IDB_VER = 1;
+  var IDB_CAP_BYTES = 32 * 1024 * 1024;
+  var _idbP = null;
+
+  function idbOpen() {
+    if (_idbP) return _idbP;
+    _idbP = new Promise(function (resolve) {
+      if (typeof indexedDB === "undefined" || !indexedDB) { resolve(null); return; }
+      var req;
+      try { req = indexedDB.open(IDB_NAME, IDB_VER); } catch (_) { resolve(null); return; }
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          var os = db.createObjectStore(IDB_STORE, { keyPath: "key" });
+          os.createIndex("host", "host", { unique: false });
+          os.createIndex("at", "at", { unique: false });
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      // 隐私模式 / 配额策略禁用 IDB：当不可用，调用方回退 localStorage
+      req.onerror = function () { resolve(null); };
+      req.onblocked = function () { resolve(null); };
+    });
+    return _idbP;
+  }
+
+  function idbTx(mode, fn) {
+    return idbOpen().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(IDB_STORE, mode), req;
+        try { req = fn(tx.objectStore(IDB_STORE), tx); } catch (e) { reject(e); return; }
+        tx.onerror = function () { reject(tx.error || new Error("idb tx error")); };
+        tx.onabort = function () { reject(tx.error || new Error("idb tx abort")); };
+        // 用 {value} 包一层：db 为 null 时 resolve(null)，才能跟「真的写成功了、
+        // 但 request 没有 result」区分开 —— 早先直接把 req.result 当成功信号，
+        // IDB 被禁用时 idbPut 也报 true，写入被静默丢掉（实测过）。
+        tx.oncomplete = function () { resolve({ value: req ? req.result : null }); };
+      });
+    });
+  }
+
+  function idbGet(key) {
+    return idbTx("readonly", function (os) { return os.get(key); })
+      .then(function (r) { return r ? (r.value || null) : null; })
+      .catch(function () { return null; });
+  }
+  function idbPut(rec) {
+    return idbTx("readwrite", function (os) { return os.put(rec); })
+      .then(function (r) { return !!r; }).catch(function () { return false; });
+  }
+  function idbDelete(key) {
+    return idbTx("readwrite", function (os) { return os.delete(key); }).catch(function () { return null; });
+  }
+  function idbAll() {
+    return idbTx("readonly", function (os) { return os.getAll(); })
+      .then(function (r) { return (r && Array.isArray(r.value)) ? r.value : []; })
+      .catch(function () { return []; });
+  }
+
+  // ── 通用「小对象缓存」读写（2026-12-02）──────────────────────────────────
+  // 场景/热门/工作室那几族走 buildCachePayload 的投影结构；共演头像、入库键集合、
+  // 库内演员快照、热门演员榜只是「一份带 fetchedAt 的 JSON」。它们原先散在
+  // localStorage（占配额、写的时候同步序列化大对象），现在统一进同一个 IDB store：
+  // 键沿用旧键名，第一次读到旧 localStorage 键就顺手搬进来并删掉，读不到就照常重取。
+  // 过期判据仍是各自的 TTL；坏 JSON 当未命中并把那条记录删掉。
+  function idbJsonGet(key, maxAge, host, family) {
+    var legacy = function () {
+      var raw;
+      try { raw = localStorage.getItem(key); } catch (_) { return null; }
+      if (!raw) return null;
+      var e;
+      try { e = JSON.parse(raw); } catch (err) { purgeBadKey(key, raw, "json"); return null; }
+      return (e && e.fetchedAt && Date.now() - e.fetchedAt < maxAge) ? e : null;
+    };
+    return idbOpen().then(function (db) {
+      if (!db) return legacy();          // IDB 被禁用：退回迁移前的行为
+      return idbGet(key).then(function (rec) {
+        if (rec && rec.payload) {
+          var textP = rec.gz ? gzInflate(rec.payload) : Promise.resolve(String(rec.payload));
+          return textP.then(function (text) {
+            var e = JSON.parse(text);
+            return (e && e.fetchedAt && Date.now() - e.fetchedAt < maxAge) ? e : null;
+          }).catch(function () { idbDelete(key); return null; });
+        }
+        var e = legacy();
+        if (e) idbJsonPut(key, host, family, e);
+        return e;
+      });
+    }).catch(legacy);
+  }
+
+  function idbJsonPut(key, host, family, obj) {
+    var text = JSON.stringify(obj);
+    return gzDeflate(text).then(function (buf) {
+      return idbPut({ key: key, host: host || "", family: family || "",
+                      at: (obj && obj.fetchedAt) || Date.now(),
+                      bytes: buf ? buf.byteLength : text.length, gz: !!buf,
+                      payload: buf || text });
+    }).then(function (ok) {
+      // 搬完就把 localStorage 那份删掉，免得下次启动又搬一遍
+      if (ok) { try { localStorage.removeItem(key); } catch (_) {} }
+      return ok;
+    }).catch(function () { return false; });
+  }
+
+  // gzip：不支持就返回 null，由调用方存原文（不是失败，只是不压）
+  function gzDeflate(text) {
+    if (typeof CompressionStream !== "function" || typeof Blob !== "function") return Promise.resolve(null);
+    try {
+      var s = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+      return new Response(s).arrayBuffer().catch(function () { return null; });
+    } catch (_) { return Promise.resolve(null); }
+  }
+  function gzInflate(buf) {
+    try {
+      var s = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+      return new Response(s).text();
+    } catch (e) { return Promise.reject(e); }
+  }
+
+  // 容量：按落盘字节算总量，超 32MB 从最旧（at）删到 80% 线下。
+  // 只淘汰本层自己的条目，不碰 owned.v1 / linked.v1 这些用户数据。
+  function enforceCacheCap() {
+    return idbAll().then(function (recs) {
+      if (!Array.isArray(recs) || !recs.length) return;
+      var total = 0;
+      recs.forEach(function (r) { total += (r && r.bytes) || 0; });
+      if (total <= IDB_CAP_BYTES) return;
+      recs.sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+      var i = 0;
+      while (total > IDB_CAP_BYTES * 0.8 && i < recs.length) {
+        total -= (recs[i].bytes || 0);
+        idbDelete(recs[i].key);
+        i++;
+      }
+      console.info("[SSD] cache: evicted " + i + " oldest entr" + (i === 1 ? "y" : "ies") + " to stay under 32MB");
+    }).catch(function () {});
+  }
+
+  // 旧 localStorage 缓存也是用户等过的数据（换个源重拉要几十秒），第一次用新版
+  // 时整批搬进 IDB 再删旧键；只搬当前键版本的五个家族（场景四族 + coAvatar），别碰用户数据。
+  // 只跑一次，且并发调用必须等同一次「同一个 Promise」：早先只用一个布尔护栏，
+  // 第二个读进来看到已置位就直接去 idbGet，迁移还没写完 → 命中失败 → 白拉全量。
+  var _cacheMigrateP = null;
+  function migrateLocalCaches() {
+    if (_cacheMigrateP) return _cacheMigrateP;
+    _cacheMigrateP = idbOpen().then(function (db) {
+      if (!db) return 0;
+      var moved = [];
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (!k || k.indexOf(LS_PREFIX) !== 0) continue;
+          var m = CACHE_KEY_TAIL_RE.exec(k.slice(LS_PREFIX.length));
+          if (!m || Number(m[3]) !== CACHE_KEY_VER) continue;
+          var raw = localStorage.getItem(k);
+          if (!raw) continue;
+          var e = null;
+          try { e = JSON.parse(raw); } catch (_) { e = null; }
+          moved.push({ key: k, host: m[1], family: m[2], at: (e && e.fetchedAt) || 0,
+                       bytes: raw.length, gz: false, payload: raw });
+        }
+      } catch (_) {}
+      if (!moved.length) return 0;
+      return Promise.all(moved.map(function (rec) {
+        return idbPut(rec).then(function (ok) {
+          if (ok) { try { localStorage.removeItem(rec.key); } catch (_) {} }
+        });
+      })).then(function () { return moved.length; });
+    }).then(function (n) {
+      if (n) console.info("[SSD] cache: migrated " + n + " localStorage entr" + (n === 1 ? "y" : "ies") + " into IndexedDB");
+      return n;
+    }).catch(function () { return 0; });
+    // 必须回传：首次调用若返回 undefined，调用方的 .then 直接 TypeError → 走
+    // localStorage 回退（新版已清空）→ 当未命中 → 第一个数据集白拉一遍全量。
+    return _cacheMigrateP;
+  }
+
+  // 把上层场景列表投影成可落盘 payload（演员 perfIndex 去重、标签 tagDict 下标、
+  // 条数/字符预算递减）。返回 null 表示这次写不进去，调用方只管留痕。
+  function buildCachePayload(host, family, sinceIsoDate, scenes, genders) {
     var key = cacheKey(host, family);
     try {
       var perfIndex = {}, tagDict = [], tagIdx = Object.create(null), store = [];
@@ -807,6 +1010,9 @@
         // 而 build() 会被预算循环调用多次，改 store 得多存一份快照才不出错 —— 不值。
         return JSON.stringify({
           fmt: CACHE_FMT, sinceIsoDate: sinceIsoDate || null, fetchedAt: Date.now(),
+          // 这份数据是按哪几档性别偏好查出来的（只有 newScenes 传；其余家族是源站
+          // 原榜，不受偏好影响）。读取端用它判断「放宽偏好后还够不够用」。
+          genderFilter: Array.isArray(genders) ? genders.slice().sort() : undefined,
           // 裁剪前条数：读的时候跟 scenes.length 比一下就知道被裁了多少（UI 要标）
           totalSeen: seen,
           perfIndex: idx, tagDict: tagDict, scenes: store,
@@ -818,25 +1024,111 @@
         store = store.slice(0, Math.max(1, Math.floor(store.length * 0.7)));
         payload = build();
       }
+      return { key: key, payload: payload, kept: store.length, seen: seen };
+    } catch (e) {
+      // 不再静默吞掉：写失败 = 下次必定全量重拉，必须留痕（用户 2026-10-27）
+      console.warn("[SSD] discover cache build failed:", family, (e && e.name) || e);
+      return null;
+    }
+  }
+
+  // 回退路径：IDB 不可用（隐私模式/配额禁用）时仍写 localStorage，行为同旧版
+  function cacheWriteLocal(key, host, family, payload) {
+    try {
       localStorage.setItem(key, payload);
-      // 清同家族旧版本 key（防版本升级孤儿条目占配额）
       var stale = [];
       for (var i = 0; i < localStorage.length; i++) {
         var k2 = localStorage.key(i);
         if (k2 && k2.indexOf(LS_PREFIX + host + ":" + family + ".") === 0 && k2 !== key) stale.push(k2);
       }
       stale.forEach(function (k3) { localStorage.removeItem(k3); });
-      if (payload.length > CACHE_BUDGET_CHARS * 0.9) {
-        console.warn("[SSD] discover cache near budget:", family, payload.length, "chars,", store.length, "scenes");
-      }
+      return true;
     } catch (e) {
-      // 不再静默吞掉：写失败 = 下次必定全量重拉，必须留痕（用户 2026-10-27）
       console.warn("[SSD] discover cache write failed:", family, (e && e.name) || e);
+      return false;
     }
   }
 
-  // 刷新按钮/切源后强制拉新：清当前源全部发现页缓存
+  // 对外写入（异步，调用点不等待）：IDB 写成功即算完成；IDB 写不进才回落
+  // localStorage。落盘后立刻清掉同 host+family 的旧版本 localStorage 键。
+  function cacheWrite(host, family, sinceIsoDate, scenes, genders) {
+    // 共演头像是从这份场景数据派生出来的：场景换了就整份作废，下次渲染按新数据
+    // 重查一次（用户 2026-12-02 定的口径）。必须**在写之前**作废 —— 写盘是异步的
+    // （gzip + IDB），放后面会把刚补好的头像又删掉。
+    if (family === "newScenes") coAvatarInvalidate(host);
+    var built = buildCachePayload(host, family, sinceIsoDate, scenes, genders);
+    if (!built) return Promise.resolve(false);
+    var key = built.key, payload = built.payload;
+    if (payload.length > CACHE_BUDGET_CHARS * 0.9) {
+      console.warn("[SSD] discover cache near budget:", family, payload.length, "chars,", built.kept, "scenes");
+    }
+    return gzDeflate(payload).then(function (buf) {
+      return idbPut({ key: key, host: host, family: family, at: Date.now(),
+                      bytes: buf ? buf.byteLength : payload.length, gz: !!buf,
+                      payload: buf || payload });
+    }).then(function (ok) {
+      if (!ok) {
+        cacheWriteLocal(key, host, family, payload);
+      } else {
+        // 迁移后残留的 localStorage 副本删掉，免得下次启动又搬一遍
+        try { localStorage.removeItem(key); } catch (_) {}
+        enforceCacheCap();
+      }
+      return ok;
+    }).catch(function () {
+      return cacheWriteLocal(key, host, family, payload);
+    });
+  }
+
+  // 把 IDB 记录还原成上层熟悉的结构（TTL / since / 性别覆盖判据与旧版一致）
+  function entryFromRecord(rec, opts) {
+    var textP = rec.gz ? gzInflate(rec.payload) : Promise.resolve(String(rec.payload || ""));
+    return textP.then(function (text) {
+      var e = saneCacheEntry(JSON.parse(text));
+      if (!e) { idbDelete(opts.key); return null; }
+      if (opts.since && e.sinceIsoDate !== opts.since) return null;
+      var age = Date.now() - (e.fetchedAt || 0);
+      if (age < 0 || age > opts.maxAge) return null;
+      if (!cacheGenderCovers(e, opts.genders)) return null;
+      var h = hydrateCacheEntry(e);
+      if (!h) { idbDelete(opts.key); return null; }
+      return h;
+    }).catch(function (err) {
+      // 解压失败/坏 JSON：当未命中并删掉这条，别每刷新一次报一次
+      console.warn("[SSD] cache read failed:", opts.key, (err && err.name) || err);
+      idbDelete(opts.key);
+      return null;
+    });
+  }
+
+  function cacheReadAny(host, family, opts) {
+    var key = cacheKey(host, family);
+    var legacy = function () {
+      return opts.since ? cacheRead(host, family, opts.since, opts.genders)
+                        : cacheReadStale(host, family, opts.genders);
+    };
+    return idbOpen().then(function (db) {
+      // IDB 整个不可用（隐私模式/被禁用）：退回老的 localStorage 读法
+      if (!db) return legacy();
+      return migrateLocalCaches().then(function () { return idbGet(key); }).then(function (rec) {
+        if (!rec || !rec.payload) return null;
+        return entryFromRecord(rec, { key: key, since: opts.since, genders: opts.genders, maxAge: opts.maxAge });
+      });
+    }).catch(legacy);
+  }
+
+  function cacheReadAsync(host, family, wantSince, wantGenders) {
+    return cacheReadAny(host, family, { since: wantSince, genders: wantGenders, maxAge: CACHE_TTL_MS });
+  }
+  function cacheReadStaleAsync(host, family, wantGenders) {
+    return cacheReadAny(host, family, { genders: wantGenders, maxAge: CACHE_STALE_MAX_MS });
+  }
+
+  // 刷新按钮/切源后强制拉新：IDB 里该源全部家族 + localStorage 残留一起清
   function cacheInvalidate(host) {
+    var p = idbAll().then(function (recs) {
+      (recs || []).forEach(function (r) { if (r && r.host === host) idbDelete(r.key); });
+    }).catch(function () {});
     try {
       var stale = [];
       for (var i = 0; i < localStorage.length; i++) {
@@ -845,18 +1137,23 @@
       }
       stale.forEach(function (k) { localStorage.removeItem(k); });
     } catch (_) {}
+    // 批级暂存 / 共演头像都是从这份场景数据派生的：刷新即作废，下次重拉
+    batchStoreClear(host);
+    coAvatarInvalidate(host);
     invalidateLocalMemos();
+    return p;
   }
 
   // ── 版本孤儿清扫（§3.3）─────────────────────────────────────────────────
   // cacheWrite 只清「同 host + 同 family」的旧版本键；某个源升级后再没被访问过，
   // 它的旧版本条目就永远留着且不会自己消失 —— 实测 javstash 的 .v2 一项 410 KB，
   // 全部孤儿 580,525 字符 = 插件存储的 83%。
-  // 只认 cacheKey() 产出的 <host>:<family>.v<N>：local.v1 / follow.v1 / unread.v1 /
-  // poll.v1 / trendingPerf.v1 的版本号是各存储自己的，按「以 .v1 结尾」删会丢用户
-  // 数据（已读、关注都在里面）。host 可能带端口（URL.host 含 ":9999"），所以不能
-  // 假设 host 里没有冒号，用贪婪前缀 + 固定家族名兜住。
-  var CACHE_KEY_TAIL_RE = /^(.*):(newScenes|trending|studios)\.v(\d+)$/;
+  // 只认 cacheKey() 产出的 <host>:<family>.v<N>：controlled by cacheKey；owned.v1 /
+  // linked.v1 / follow.v1 … 的版本号是各存储自己的，按「以 .v1 结尾」删会丢用户数据
+  // （已读、关注、入库快照都在里面）。coAvatar 也走同一套键，升版时一并清掉。
+  // host 可能带端口（URL.host 含 ":9999"），所以不能假设 host 里没有冒号，
+  // 用贪婪前缀 + 固定家族名兜住。
+  var CACHE_KEY_TAIL_RE = /^(.*):(newScenes|trending|popular|studios|coAvatar)\.v(\d+)$/;
   function sweepOrphanCaches() {
     var removed = 0, chars = 0;
     try {
@@ -865,7 +1162,7 @@
         var k = localStorage.key(i);
         if (!k || k.indexOf(LS_PREFIX) !== 0) continue;
         var m = CACHE_KEY_TAIL_RE.exec(k.slice(LS_PREFIX.length));
-        if (!m || Number(m[3]) === CACHE_FMT) continue;
+        if (!m || Number(m[3]) === CACHE_KEY_VER) continue;
         stale.push(k);
       }
       stale.forEach(function (k) {
@@ -877,6 +1174,18 @@
     if (removed) {
       console.info("[SSD] swept " + removed + " orphan cache key(s), freed ~" + chars + " chars");
     }
+    // IndexedDB 里的同款孤儿（键里带 .vN）：升键版本后旧记录不会自己被读走，
+    // 占着 32MB 上限还把新写入挤出去。异步清，不影响启动。
+    idbAll().then(function (recs) {
+      var n = 0;
+      (recs || []).forEach(function (r) {
+        if (!r || !r.key || r.key.indexOf(LS_PREFIX) !== 0) return;
+        var m = CACHE_KEY_TAIL_RE.exec(r.key.slice(LS_PREFIX.length));
+        if (!m || Number(m[3]) === CACHE_KEY_VER) return;
+        idbDelete(r.key); n++;
+      });
+      if (n) console.info("[SSD] swept " + n + " orphan cache entr" + (n === 1 ? "y" : "ies") + " from IndexedDB");
+    }).catch(function () {});
     return { removed: removed, chars: chars };
   }
 
@@ -886,7 +1195,9 @@
     linked.forEach(function (p) { linkedByStashId[p.stashId] = p; });
     var today = SSD.localDateStr(new Date());
     var seenCode = {}, latest = [], preview = [];
+    var hiddenG = 0;   // 性别偏好剪掉的条数（口径提示条用）
     var byActor = {}; // localId → {performer, items, newest}
+    var codeDedupe = codeDedupeOn();   // 番号算不算「已拥有」，见 yml codeDedupe
 
     // 忽略记录（§5.1 第 1 处）：在管线入口剪一次，最新 / 关注 / 工作室 /
     // 总览计数 / 未读角标全部一次生效。读的是 SSD.dpIgnore 的内存副本，
@@ -904,7 +1215,7 @@
       if (ownedKeys[epKey]) return;                       // 已拥有：stash_id 键
       if (sc.code) {
         var ck = "code:" + String(sc.code).trim().toLowerCase();
-        if (ownedKeys[ck]) return;                        // 已拥有：code 键
+        if (codeDedupe && ownedKeys[ck]) return;          // 已拥有：code 键
         if (seenCode[ck]) return;                         // code 跨源去重
         seenCode[ck] = true;
       }
@@ -921,6 +1232,11 @@
         if (igPerfs[epPrefix + String(pf0.id).toLowerCase()]) ignN++;
       }
       if (libN && ignN === libN) return;
+
+      // 性别偏好（2026-11-28）：至少一个演员符合才进管线 —— 放在这里，最新 /
+      // 关注 / 总览计数 / 未读角标 / 演员分组全部一次生效（口径统一）。它在
+      // shapeBoxItem 之前，所以 byActor 的「匹配 N 个」也是过滤后的数。
+      if (SSD.scenePassesGender && !SSD.scenePassesGender(sc, box.endpoint)) { hiddenG++; return; }
 
       var item = shapeBoxItem(box, sc);
       var isFuture = sc.release_date && sc.release_date > today;
@@ -984,7 +1300,8 @@
       return String(b.newest).localeCompare(String(a.newest));
     });
 
-    return { latest: capByActor(latest), preview: capByActor(preview), actorsWithNew: actorsWithNew };
+    return { latest: capByActor(latest), preview: capByActor(preview), actorsWithNew: actorsWithNew,
+             hiddenByGender: hiddenG };
   }
 
   // ── 聚合入口（P3/P4 消费；暴露到 SSD.dp 供控制台验证）────────────────────
@@ -1005,34 +1322,105 @@
     });
   }
 
-  // linked + ownedKeys 不随场景缓存轮转：单独 key、无 TTL（本地查询，便宜且稳定）。
-  // 读路径：缓存命中 → 否则会话 memo → 否则现场查。
-  function cacheWriteLinkedOwned(host, linked, ownedKeys) {
-    try {
-      localStorage.setItem(LS_PREFIX + host + ":local.v1", JSON.stringify({ fetchedAt: Date.now(), linked: linked, ownedKeys: ownedKeys }));
-    } catch (_) {}
+  // 本地快照拆两条键：owned（入库键集合）随库规模线性长，是「写不下」的那一份；
+  // linked（库内演员）小且变化慢。拆开后大的写失败不连累小的，也能各自设 TTL。
+  // 2026-12-02 起两条都进 IndexedDB（同一 store、键名不变）：owned 那种百万字符级
+  // 的 JSON 再走 localStorage 会占配额、每次写还在主线程上同步序列化一遍。
+  // 预算常量保留给日志口径（超过就说明这份快照异常大），不再拒写。
+  var LOCAL_OWNED_TTL_MS = 10 * 60 * 1000;
+  var LOCAL_LINKED_TTL_MS = 60 * 60 * 1000;
+  var LOCAL_OWNED_BUDGET = 1200000;
+  var LOCAL_LINKED_BUDGET = 1200000;
+  var _localWarned = {};
+
+  function lsRead(key) {
+    var raw;
+    try { raw = localStorage.getItem(key); } catch (_) { return null; }
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (err) { purgeBadKey(key, raw, "local snapshot"); return null; }
   }
 
-  function loadLinkedOwned(host, endpoint) {
-    if (!_localDirty) {
-      try {
-        var raw = localStorage.getItem(LS_PREFIX + host + ":local.v1");
-        if (raw) {
-          var e = JSON.parse(raw);
-          // 10 分钟 TTL：这份快照原先「无 TTL」，入库只改数据库不改它，于是
-          // 关掉页面再回来，已入库的片还挂在最新里（得等缓存整体过期）。
-          // 本地查询本身很便宜，过期重算的成本可以忽略。
-          var fresh = e && (Date.now() - (e.fetchedAt || 0)) < 10 * 60 * 1000;
-          if (fresh && Array.isArray(e.linked) && e.ownedKeys && typeof e.ownedKeys === "object") {
-            return Promise.resolve({ linked: e.linked, ownedKeys: e.ownedKeys });
-          }
-        }
-      } catch (_) {}
+  function localKey(host, name) { return LS_PREFIX + host + ":" + name; }
+
+  // 写失败必须出声：症状是「每次打开都重跑全量本地查询」，没有提示只能靠猜。
+  // 同一条键一个会话只报一次，别刷屏。
+  function warnOnce(label, msg, extra) {
+    if (_localWarned[label]) return;
+    _localWarned[label] = true;
+    console.warn("[SSD] " + label + " " + msg, extra);
+  }
+
+  function cacheWriteOwned(host, ownedKeys, at) {
+    var body = { fetchedAt: at || Date.now(), keys: ownedKeys };
+    var chars = 0;
+    try { chars = JSON.stringify(body).length; } catch (_) {}
+    if (chars > LOCAL_OWNED_BUDGET) warnOnce("owned.v1", "oversized:", chars + " chars");
+    return idbJsonPut(localKey(host, "owned.v1"), host, "owned", body);
+  }
+
+  function cacheWriteLinked(host, linked, at) {
+    var body = { fetchedAt: at || Date.now(), performers: linked };
+    var chars = 0;
+    try { chars = JSON.stringify(body).length; } catch (_) {}
+    if (chars > LOCAL_LINKED_BUDGET) warnOnce("linked.v1", "oversized:", chars + " chars");
+    return idbJsonPut(localKey(host, "linked.v1"), host, "linked", body);
+  }
+
+  // 旧版单键 local.v1（linked + ownedKeys 合在一起）→ 拆成两条，然后删掉旧键。
+  // 读的时候顺手迁：两份都进 IDB，旧键删掉（它既占配额，也不在缓存键白名单里）。
+  function migrateLocalV1(host) {
+    var old = lsRead(localKey(host, "local.v1"));
+    if (!old) return Promise.resolve(0);
+    var puts = [];
+    if (Array.isArray(old.linked) && old.linked.length) {
+      puts.push(cacheWriteLinked(host, old.linked, old.fetchedAt));
     }
-    return Promise.all([loadLinkedPerformers(endpoint), loadOwnedKeys()]).then(function (r) {
-      cacheWriteLinkedOwned(host, r[0], r[1]);
-      _localDirty = false;
-      return { linked: r[0], ownedKeys: r[1] };
+    if (old.ownedKeys && typeof old.ownedKeys === "object") {
+      puts.push(cacheWriteOwned(host, old.ownedKeys, old.fetchedAt));
+    }
+    return Promise.all(puts).then(function (rs) {
+      // 只有真的落盘了才删：IDB 被禁用时这份还要留着给下次读
+      if (rs.every(function (x) { return x; })) {
+        try { localStorage.removeItem(localKey(host, "local.v1")); } catch (_) {}
+      }
+      return rs.length;
+    });
+  }
+
+  // 读路径：owned / linked 各自独立命中，缺哪份查哪份（linked 变慢，1h）。
+  // 两条都在 IDB（键名不变），旧 local.v1 / localStorage 版本读到就顺手迁走。
+  function loadLinkedOwned(host, endpoint) {
+    var oeP = _localDirty ? Promise.resolve(null)
+      : idbJsonGet(localKey(host, "owned.v1"), LOCAL_OWNED_TTL_MS, host, "owned");
+    var leP = idbJsonGet(localKey(host, "linked.v1"), LOCAL_LINKED_TTL_MS, host, "linked");
+    return Promise.all([migrateLocalV1(host), oeP, leP]).then(function (r) {
+      var oe = r[1], le = r[2];
+      var ownedKeys = oe && oe.keys && typeof oe.keys === "object" ? oe.keys : null;
+      var linked = le && Array.isArray(le.performers) ? le.performers : null;
+      // 旧快照（1h TTL）里没有 gender 字段：留着会让「共同出演」和性别剪枝把库内
+      // 演员当未知。缺这个字段就当作过期，重新查一次。
+      if (linked && linked.length && !("gender" in linked[0])) linked = null;
+      if (ownedKeys && linked) return { linked: linked, ownedKeys: ownedKeys };
+      return Promise.all([
+        linked ? Promise.resolve(linked) : loadLinkedPerformers(endpoint),
+        ownedKeys ? Promise.resolve(ownedKeys) : loadOwnedKeys(),
+      ]).then(function (rr) {
+        if (!linked) cacheWriteLinked(host, rr[0]);
+        if (!ownedKeys) {
+          cacheWriteOwned(host, rr[1]);
+          _localDirty = false;
+        }
+        return { linked: rr[0], ownedKeys: rr[1] };
+      });
+    });
+  }
+
+  // SWR 后台刷新：陈旧数据已经在渲染了，这次失败不该弹错、也不该变成
+  // unhandled rejection（控制台一条红字且没有上下文）→ 只留痕，resolve 成 null。
+  function bgRefresh(fn) {
+    return fn().catch(function (e) {
+      console.warn("[SSD] background refresh failed:", (e && e.ssdKind) || e);
+      return null;
     });
   }
 
@@ -1041,23 +1429,30 @@
     opts = opts || {};
     return resolveBase().then(function (base) {
       var host = base.source.host;
+      // 缓存是按「某几档性别偏好」查出来的，读的时候得带上当前偏好做覆盖判断
+      var wantG = null;
+      try { if (SSD.dpGenderFilter) wantG = SSD.dpGenderFilter(); } catch (_) {}
       if (!opts.force) {
-        var fresh = cacheRead(host, "newScenes", base.since);
-        if (fresh) {
-          return loadLinkedOwned(host, base.source.endpoint).then(function (lo) {
-            return buildResult(base, { scenes: fresh.scenes, totalSeen: fresh.totalSeen, fetchedAt: fresh.fetchedAt, linked: lo.linked, ownedKeys: lo.ownedKeys }, "fresh");
+        return cacheReadAsync(host, "newScenes", base.since, wantG).then(function (fresh) {
+          if (fresh) {
+            return loadLinkedOwned(host, base.source.endpoint).then(function (lo) {
+              return buildResult(base, { scenes: fresh.scenes, totalSeen: fresh.totalSeen, fetchedAt: fresh.fetchedAt, linked: lo.linked, ownedKeys: lo.ownedKeys }, "fresh");
+            });
+          }
+          // SWR：陈旧缓存立刻出，后台静默刷新（不等待）。刷新结果挂在 res.refresh
+          // 上由编排层回填界面 —— 只在后台写缓存的话，当前页要重进才更新。
+          return cacheReadStaleAsync(host, "newScenes", wantG).then(function (stale) {
+            if (stale) {
+              return loadLinkedOwned(host, base.source.endpoint).then(function (lo) {
+                var res = buildResult(base, { scenes: stale.scenes, totalSeen: stale.totalSeen, fetchedAt: stale.fetchedAt, linked: lo.linked, ownedKeys: lo.ownedKeys }, "stale");
+                // 不传 opts：后台刷新不该占限流队头，也不该驱动批量进度文案
+                res.refresh = bgRefresh(function () { return refreshDiscover(base, {}); });
+                return res;
+              });
+            }
+            return refreshDiscover(base, opts);
           });
-        }
-      }
-      // SWR：陈旧缓存立刻出，后台静默刷新（不等待）
-      if (!opts.force && !opts.noStale) {
-        var stale = cacheReadStale(host, "newScenes");
-        if (stale) {
-          refreshDiscover(base, opts);
-          return loadLinkedOwned(host, base.source.endpoint).then(function (lo) {
-            return buildResult(base, { scenes: stale.scenes, totalSeen: stale.totalSeen, fetchedAt: stale.fetchedAt, linked: lo.linked, ownedKeys: lo.ownedKeys }, "stale");
-          });
-        }
+        });
       }
       return refreshDiscover(base, opts);
     });
@@ -1096,6 +1491,21 @@
     // 先取库内演员（分批查询的输入依赖它），再并行取 owned keys + box 场景
     return loadLinkedPerformers(base.source.endpoint).then(function (linked) {
       var ids = linked.map(function (p) { return p.stashId; });
+      // 性别偏好（2026-11-28，用户要求「不符的演员不查询、不进发现页」）：直接把
+      // 这些演员从查询输入里摘掉，省掉整批请求。未知性别照查 —— 他的片里可能有
+      // 符合偏好的其他演员，跳过会连那些一起漏掉。
+      // usedGenders 要跟着这份结果一起落盘：这份缓存只覆盖这几档，放宽偏好时不能复用。
+      var usedGenders = null;
+      try {
+        if (SSD.dpGenderFilter) {
+          var allowedG = SSD.dpGenderFilter();
+          if (allowedG && allowedG.length) usedGenders = allowedG;
+          ids = linked.filter(function (p) {
+            var g = String(p.gender || "").toUpperCase();
+            return !g || allowedG.indexOf(g) >= 0;
+          }).map(function (p) { return p.stashId; });
+        }
+      } catch (_) {}
       // 忽略演员（§6.1 主生效点）：直接从查询输入里摘掉 —— 真不查、省流量。
       // 缓存路径由 filterPipeline 的「库内演员全部被忽略才跳过」兜底（§6.2）
       try {
@@ -1105,11 +1515,12 @@
           ids = ids.filter(function (id) { return !ig[ep + String(id).toLowerCase()]; });
         }
       } catch (_) {}
-      return Promise.all([loadOwnedKeys(), fetchNewScenesForPerformers(box, ids, base.since, opts && opts.onProgress)]).then(function (r) {
+      return Promise.all([loadOwnedKeys(), fetchNewScenesForPerformers(box, ids, base.since, opts && opts.onProgress, opts && opts.prio)]).then(function (r) {
         var ownedKeys = r[0], scenes = r[1];
         if (scenes == null) throw { ssdKind: "box", message: "partial fetch failure" };
-        cacheWrite(host, "newScenes", base.since, scenes);
-        cacheWriteLinkedOwned(host, linked, ownedKeys);
+        cacheWrite(host, "newScenes", base.since, scenes, usedGenders);
+        cacheWriteLinked(host, linked);
+        cacheWriteOwned(host, ownedKeys);
         return buildResult(base, { sinceIsoDate: base.since, fetchedAt: Date.now(), scenes: scenes, linked: linked, ownedKeys: ownedKeys }, "network");
       });
     });
@@ -1120,16 +1531,30 @@
     opts = opts || {};
     return resolveBase().then(function (base) {
       var host = base.source.host;
-      if (!opts.force) {
-        var fresh = cacheRead(host, "trending", null);
-        if (fresh) return buildTrending(base, fresh, "fresh");
-      }
       var box = { name: base.source.name, endpoint: base.source.endpoint, apiKey: base.source.apiKey, host: host };
-      return fetchTrendingScenes(box).then(function (scenes) {
-        if (scenes == null) throw { ssdKind: "box", message: "trending fetch failed" };
-        cacheWrite(host, "trending", null, scenes);
-        return buildTrending(base, { fetchedAt: Date.now(), scenes: scenes }, "network");
-      });
+      function fetchFresh() {
+        return fetchTrendingScenes(box, opts.prio).then(function (scenes) {
+          if (scenes == null) throw { ssdKind: "box", message: "trending fetch failed" };
+          cacheWrite(host, "trending", null, scenes);
+          return buildTrending(base, { fetchedAt: Date.now(), scenes: scenes }, "network");
+        });
+      }
+      if (!opts.force) {
+        return cacheReadAsync(host, "trending", null).then(function (fresh) {
+          if (fresh) return buildTrending(base, fresh, "fresh");
+          // 与 latest 同款 SWR：先出 7d 内的旧榜，别再空等一次整榜拉取
+          return cacheReadStaleAsync(host, "trending").then(function (stale) {
+            if (stale) {
+              return buildTrending(base, stale, "stale").then(function (res) {
+                res.refresh = bgRefresh(function () { return fetchFresh(); });
+                return res;
+              });
+            }
+            return fetchFresh();
+          });
+        });
+      }
+      return fetchFresh();
     });
   }
 
@@ -1142,11 +1567,15 @@
     var linkedPromise = loadLinkedPerformers(base.source.endpoint);
     return Promise.all([linkedPromise, loadOwnedKeys()]).then(function (res) {
       var linked = res[0] || [], ownedKeys = res[1] || {};
+      var codeDedupe = codeDedupeOn();
       linked.forEach(function (p) { linkedSet[p.stashId] = true; });
       var epPrefix = String(base.source.endpoint).toLowerCase() + ":", seenCode = {};
-      var items = [];
+      var items = [], hiddenG = 0;
       (entry.scenes || []).forEach(function (sc) {
         if (!sc) return;
+        // 性别偏好（2026-11-28）：至少一个演员符合才留。缓存里存的是原始榜单，
+        // 换偏好只重算这里，不重查源站；一页变稀是预期结果（用户已确认）。
+        if (SSD.scenePassesGender && !SSD.scenePassesGender(sc, base.source.endpoint)) { hiddenG++; return; }
         // 同一番号在榜上重复出现只留前一条（保留去重，但不看是否已拥有）
         var ck = sc.code ? "code:" + String(sc.code).trim().toLowerCase() : "";
         if (ck) {
@@ -1154,7 +1583,8 @@
           seenCode[ck] = true;
         }
         var item = shapeBoxItem(box, sc);
-        item.owned = !!(ownedKeys[epPrefix + String(sc.id).toLowerCase()] || (ck && ownedKeys[ck]));
+        item.owned = !!(ownedKeys[epPrefix + String(sc.id).toLowerCase()] ||
+                        (codeDedupe && ck && ownedKeys[ck]));
         var hasLocal = false;
         var perfs = sc.performers || [];
         for (var i = 0; i < perfs.length; i++) {
@@ -1165,8 +1595,197 @@
         items.push(item);
       });
       return { source: base.source, fetchedAt: entry.fetchedAt, fromCache: fromCache, items: items,
+               hiddenByGender: hiddenG,
                cacheTrim: fromCache === "network" ? null : cacheTrimOf(entry) };
     });
+  }
+
+  // 累计热度榜的发行时间范围（K3）：发现页偏好，跨会话保留，默认不限时间。
+  // tag 标识「这是哪一份数据」：只认起始日。相对范围（近一周/月/年）每天都会算出
+  // 新的起始日，所以必须把算出来的日期算进 tag；而「自某日起…」只要日期相同，
+  // 拿到的就是同一份数据 —— 两者共用一个 tag，切过去才不会平白重查一次源站。
+  var POP_RANGE_KEYS = ["", "7", "30", "365", "all", "since"];
+  function popularRange() {
+    var p = dpPrefs();
+    var key = POP_RANGE_KEYS.indexOf(p.popRange) >= 0 ? (p.popRange || "") : "all";
+    var since = key === "since" && SSD.range && SSD.range.validDate(p.popSince) ? p.popSince : "";
+    if (key === "since" && !since) key = "all";
+    var cutoff = key === "all" ? null : (SSD.range ? SSD.range.cutoff(key, since) : null) || null;
+    if (key !== "all" && !cutoff) key = "all";   // 起始日非法（'' 范围）→ 退回不限
+    return { key: key, since: since, cutoff: cutoff, tag: cutoff || "all" };
+  }
+
+  // 累计热度榜：与热门榜同形（原榜顺序 + 库内演员标记 + 在库中角标）。
+  // TPDB 没有热度数据，它的 REST 适配层还会把这个查询变成「全站最新」→ 直接不查，
+  // 回一个 noPopularity 标记让视图说清楚
+  function getPopularData(opts) {
+    opts = opts || {};
+    var r = popularRange();
+    return resolveBase().then(function (base) {
+      var host = base.source.host;
+      var box = { name: base.source.name, endpoint: base.source.endpoint, apiKey: base.source.apiKey, host: host };
+      var done = function (res) { res.rangeTag = r.tag; return res; };
+      if (SSD.isTPDBBox(box)) {
+        return done({ source: base.source, fetchedAt: 0, fromCache: "network", items: [], noPopularity: true });
+      }
+      function fetchFresh() {
+        return fetchPopularScenes(box, r.cutoff, opts.prio).then(function (scenes) {
+          if (scenes == null) throw { ssdKind: "box", message: "popular fetch failed" };
+          cacheWrite(host, "popular", r.tag, scenes);
+          return buildTrending(base, { fetchedAt: Date.now(), scenes: scenes }, "network").then(done);
+        });
+      }
+      if (!opts.force) {
+        return cacheReadAsync(host, "popular", r.tag).then(function (fresh) {
+          if (fresh) return buildTrending(base, fresh, "fresh").then(done);
+          // 与 latest / trending 同款 SWR：7 天内的旧榜先出，别空等一次整榜拉取。
+          // 只认同一个范围的旧榜 —— 换了范围先出旧范围的榜会张冠李戴
+          return cacheReadStaleAsync(host, "popular").then(function (stale) {
+            if (stale && stale.sinceIsoDate === r.tag) {
+              return buildTrending(base, stale, "stale").then(function (res) {
+                res.refresh = bgRefresh(fetchFresh);
+                return done(res);
+              });
+            }
+            return fetchFresh();
+          });
+        });
+      }
+      return fetchFresh();
+    }).catch(function (e) {
+      // 错误也记下是哪个范围的：用户换了范围，旧错误不该挡着新范围
+      if (e && typeof e === "object") e.rangeTag = r.tag;
+      throw e;
+    });
+  }
+
+  // 热门视图的子 tab：近期热门（TRENDING，近 7 天）| 累计热度（POPULARITY，全时段）。
+  // TPDB 下热门本就是「网站上新」，也没有热度数据，只剩前者
+  function trendSub() {
+    if (dpPrefs().trendSub !== "popular") return "trending";
+    return popSourceIsTPDB() ? "trending" : "popular";
+  }
+  // 当前源是不是 TPDB：先看已到手的数据集（累计热度 / 热门 / 最新）。热门视图不拉
+  // 「最新」，_dp.boxes 可能还是空的，单靠 sourceIsTPDB() 会误判成不是
+  function popSourceIsTPDB() {
+    var s = (_dp.d.popular && _dp.d.popular.source) || (_dp.d.trending && _dp.d.trending.source) ||
+      (_dp.d.latest && _dp.d.latest.source) || null;
+    if (s && s.endpoint) return !!SSD.isTPDBBox({ endpoint: s.endpoint });
+    if (sourceIsTPDB()) return true;
+    // 连数据集和 _dp.boxes 都还没就绪（首屏第一帧就是这种情况，热门视图又不拉
+    // 「最新」）：偏好里存的就是 endpoint，直接认这个。
+    var pref = dpPrefs().source || "";
+    if (!pref) return false;
+    return !!SSD.isTPDBBox({ endpoint: pref }) || /theporndb/i.test(pref);
+  }
+  // 切热门子 tab（用户 2026-11-26：进「累计热度」强制原榜顺序，离开时还原）
+  function setTrendSub(sub) {
+    dpSetPrefs({ trendSub: sub === "popular" ? "popular" : "trending" });
+    _dp.page = 1;
+  }
+  function popSortLocked() {
+    return _dp.view === "trending" && trendSub() === "popular";
+  }
+  // 预告默认「发布日期升序」（用户 2026-12-02）：只在本次页面会话内生效，
+  // 用户切排序后保留到重开页面 —— 不写偏好（prefs.sort 仍只代表其他视图）。
+  function previewActive() {
+    return _dp.view === "latest" && latestSub() === "preview";
+  }
+  function effectiveSort() {
+    if (popSortLocked()) return "hot";
+    if (previewActive()) return _dp.previewSort || "date-asc";
+    return _dp.sort || "date-desc";
+  }
+  // 累计热度期间把排序钉在「原榜顺序」：榜单位次就是它的语义，按日期/标题重排
+  // 就不再是榜。进入时记住用户原来的选择，离开（切子 tab 或切视图）即还原。
+  // 只动会话内的 _dp.sort，不写偏好 —— 那是用户对「最新发布」等视图的选择
+  function syncPopSort() {
+    var has = Object.prototype.hasOwnProperty.call(_dp, "popSortPrev");
+    if (popSortLocked()) {
+      if (_dp.sort !== "hot") {
+        if (!has) _dp.popSortPrev = _dp.sort || "";
+        _dp.sort = "hot";
+      }
+    } else if (has) {
+      _dp.sort = _dp.popSortPrev || "date-desc";
+      delete _dp.popSortPrev;
+    }
+  }
+  // 排序下拉跟着锁定状态走：锁定时显示「原榜顺序」并禁用（title 说明原因），
+  // 解锁后回到用户原来的选择
+  function syncSortControl() {
+    var sel = _dp.refs.sort;
+    if (!sel) return;
+    var locked = popSortLocked();
+    var want = effectiveSort();
+    if (sel.value !== want) sel.value = want;
+    sel.disabled = locked;
+    sel.title = locked
+      ? tc("累计热度按原榜顺序排列，不能换排序", "Popular is a ranking — its order can't be changed")
+      : tc("排序方式", "Sort by");
+  }
+
+
+  // 子 tab 行（累计热度时后面跟发行时间下拉）。加载中 / 出错时也画，
+  // 否则用户既切不回去、也换不了范围
+  function trendHead() {
+    if (popSourceIsTPDB()) return null;
+    var sub = trendSub();
+    var row = el("div", "ssd-dp-tabs ssd-dp-subtabs");
+    [["trending", tc("近期热门", "Trending"),
+      tc("最近 7 天在 stash-box 上被匹配最多的场景", "Matched most on the stash-box in the last 7 days")],
+     ["popular", tc("累计热度", "Popular"),
+      tc("在 stash-box 上被最多用户匹配过的场景（全时段）", "Matched by the most users on the stash-box, all time")]].forEach(function (t) {
+      var b = el("button", "ssd-dp-tab" + (sub === t[0] ? " on" : ""), t[1]);
+      b.type = "button";
+      b.title = t[2];
+      b.addEventListener("click", function () {
+        if (sub === t[0]) return;
+        setTrendSub(t[0]);
+        render();
+      });
+      row.appendChild(b);
+    });
+    if (sub !== "popular") return [row];
+    var r = popularRange();
+    var range = SSD.range.mount({
+      variant: "dp",
+      value: r.key || "all",
+      since: r.since,
+      // 切到「自某日起…」时预填当前窗口的起始日：窗口没变，卡片就该原样留着
+      defaultSince: r.cutoff || "",
+      onChange: function (key, since) {
+        var before = popularRange();
+        dpSetPrefs({ popRange: key, popSince: key === "since" ? since : "" });
+        var after = popularRange();
+        // 只是换了个写法（近一周 → 同一日的「自某日起…」）：同一份数据，不重查不重画
+        if (after.tag === before.tag) {
+          render();
+          return;
+        }
+        _dp.page = 1;
+        // 范围变了，手里的这份（以及这个范围的错误）作废；新数据落地前先画骨架
+        _dp.d.popular = null;
+        _dp.err.popular = null;
+        ensureData(["popular"]);
+        render();
+      },
+    });
+    var rangeSel = range.querySelector("select");
+    if (rangeSel) {
+      rangeSel.title = tc("发行时间（热度仍按全时段的匹配人数排）",
+        "Released (popularity still counts all-time matches)");
+    }
+    var out = [row, range];
+    // 累计热度自己的更新时间：跟它自己的数据走，不进页头（用户 2026-12-02）。
+    // 每分钟由 syncSubTime() 按 data-at 重算，不需要重画整页。
+    var pop = _dp.d.popular;
+    if (pop && pop.fetchedAt) {
+      var tm = el("span", "ssd-dp-subtime", relTime(pop.fetchedAt));
+      tm.setAttribute("data-at", String(pop.fetchedAt));
+      out.push(tm);
+    }
+    return out;
   }
 
   // §4.6 工作室管线
@@ -1174,25 +1793,40 @@
     opts = opts || {};
     return resolveBase().then(function (base) {
       var host = base.source.host;
-      if (!opts.force) {
-        var fresh = cacheRead(host, "studios", base.since);
-        if (fresh) return buildStudio(base, fresh, "fresh");
-      }
       var box = { name: base.source.name, endpoint: base.source.endpoint, apiKey: base.source.apiKey, host: host };
-      return Promise.all([loadFavoriteStudios(base.source.endpoint), loadOwnedKeys()]).then(function (r) {
-        var studios = r[0], ownedKeys = r[1];
-        if (!studios.length) {
-          var emptyEntry = { sinceIsoDate: base.since, fetchedAt: Date.now(), scenes: [] };
-          cacheWrite(host, "studios", base.since, []);
-          return buildStudio(base, emptyEntry, "network");
-        }
-        var ids = studios.map(function (s) { return s.stashId; });
-        return fetchStudioScenes(box, ids, base.since).then(function (scenes) {
-          if (scenes == null) throw { ssdKind: "box", message: "studio fetch failed" };
-          cacheWrite(host, "studios", base.since, scenes);
-          return buildStudio(base, { sinceIsoDate: base.since, fetchedAt: Date.now(), scenes: scenes, ownedKeys: ownedKeys, studios: studios }, "network");
+      function fetchFresh() {
+        return Promise.all([loadFavoriteStudios(base.source.endpoint), loadOwnedKeys()]).then(function (r) {
+          var studios = r[0], ownedKeys = r[1];
+          if (!studios.length) {
+            var emptyEntry = { sinceIsoDate: base.since, fetchedAt: Date.now(), scenes: [] };
+            cacheWrite(host, "studios", base.since, []);
+            return buildStudio(base, emptyEntry, "network");
+          }
+          var ids = studios.map(function (s) { return s.stashId; });
+          return fetchStudioScenes(box, ids, base.since, opts.prio).then(function (scenes) {
+            if (scenes == null) throw { ssdKind: "box", message: "studio fetch failed" };
+            cacheWrite(host, "studios", base.since, scenes);
+            return buildStudio(base, { sinceIsoDate: base.since, fetchedAt: Date.now(), scenes: scenes, ownedKeys: ownedKeys, studios: studios }, "network");
+          });
         });
-      });
+      }
+      if (!opts.force) {
+        return cacheReadAsync(host, "studios", base.since).then(function (fresh) {
+          if (fresh) return buildStudio(base, fresh, "fresh");
+          // 这一条以前没有 SWR：缓存一旦不命中就直接空等网络（实测 6s 空白）。
+          // 陈旧读忽略 since —— 换了回看窗口时先出旧窗口的数据，后台刷新回来再纠正。
+          return cacheReadStaleAsync(host, "studios").then(function (stale) {
+            if (stale) {
+              return buildStudio(base, stale, "stale").then(function (res) {
+                res.refresh = bgRefresh(function () { return fetchFresh(); });
+                return res;
+              });
+            }
+            return fetchFresh();
+          });
+        });
+      }
+      return fetchFresh();
     });
   }
 
@@ -1206,13 +1840,18 @@
       studios.forEach(function (s) { studioByStashId[String(s.stashId).toLowerCase()] = s; });
       var today = SSD.localDateStr(new Date());
       var seenCode = {}, items = [], byStudio = {};
+      var hiddenG = 0;   // 性别偏好剪掉的条数（口径提示条用）
+      var codeDedupe = codeDedupeOn();
       (entry.scenes || []).forEach(function (sc) {
         if (!sc || !sc.studio) return;
+        // 性别偏好（2026-11-28）：勾掉的性别先剪，再算「已拥有 / 番号去重」——
+        // 否则被剪的场景会占住 seenCode，把同番号里符合偏好那条也一起吃掉。
+        if (SSD.scenePassesGender && !SSD.scenePassesGender(sc, box.endpoint)) { hiddenG++; return; }
         var epKey = box.endpoint.toLowerCase() + ":" + String(sc.id).toLowerCase();
         if (ownedKeys[epKey]) return;
         if (sc.code) {
           var ck = "code:" + String(sc.code).trim().toLowerCase();
-          if (ownedKeys[ck] || seenCode[ck]) return;
+          if ((codeDedupe && ownedKeys[ck]) || seenCode[ck]) return;
           seenCode[ck] = true;
         }
         var item = shapeBoxItem(box, sc);
@@ -1247,6 +1886,7 @@
       return {
         source: base.source, fetchedAt: entry.fetchedAt, fromCache: fromCache,
         studioCount: studios.length, items: capped, groups: groups,
+        hiddenByGender: hiddenG,
         cacheTrim: fromCache === "network" ? null : cacheTrimOf(entry),
       };
     });
@@ -1258,28 +1898,33 @@
     return resolveBase().then(function (base) {
       var host = base.source.host;
       var prefs = dpPrefs();
-      var genders = prefs.genderFilter && prefs.genderFilter.length ? prefs.genderFilter : ["FEMALE", "TRANSGENDER_FEMALE"];
-      if (!opts.force) {
-        try {
-          var raw = localStorage.getItem(LS_PREFIX + host + ":trendingPerf.v1");
-          if (raw) {
-            var e = JSON.parse(raw);
-            // v2：缓存条数 24 → 30（补位窗口）。旧缓存只有 24 条，判 miss 重取一次
-            if (e && e.v === 2 && Date.now() - (e.fetchedAt || 0) < TRENDING_PERF_CACHE_TTL_MS && Array.isArray(e.performers)) {
-              // 旧缓存可能没有 degraded 字段：TPDB 一律归一为 degraded
-              var deg = SSD.isTPDBBox({ endpoint: base.source.endpoint }) ? true : e.degraded;
-              return { source: base.source, fromCache: "fresh", performers: e.performers, degraded: deg };
-            }
-          }
-        } catch (_) {}
-      }
+      var genders = genderFilterPrefs(prefs);
+      // 缓存存的是「已按偏好筛过」的榜单，所以性别集合必须进 key（用户 2026-11-28）：
+      // 换偏好 → 换 key → 自然 miss 重取，切回来还能命中各自那份。
+      var gSig = genders.slice().sort().join(",");
+      var tpKey = LS_PREFIX + host + ":trendingPerf.g:" + gSig;
       var box = { name: base.source.name, endpoint: base.source.endpoint, apiKey: base.source.apiKey, host: host };
-      return fetchTrendingPerformers(box, opts.perPage || 30, genders).then(function (r) {
-        try {
-          localStorage.setItem(LS_PREFIX + host + ":trendingPerf.v1", JSON.stringify({ v: 2, fetchedAt: Date.now(), performers: r.performers, degraded: r.degraded }));
-        } catch (_) {}
-        return { source: base.source, fromCache: "network", performers: r.performers, degraded: r.degraded };
-      });
+      // 缓存进 IDB（2026-12-02 统一口径）；旧版固定 key（没有性别集合）顺手删掉
+      if (!opts.force) {
+        try { localStorage.removeItem(LS_PREFIX + host + ":trendingPerf.v1"); } catch (_) {}
+        return idbJsonGet(tpKey, TRENDING_PERF_CACHE_TTL_MS, host, "trendingPerf").then(function (e) {
+          // v2：缓存条数 24 → 30（补位窗口）。旧缓存只有 24 条，判 miss 重取一次
+          if (e && e.v === 2 && Array.isArray(e.performers)) {
+            // 旧缓存可能没有 degraded 字段：TPDB 一律归一为 degraded
+            var deg = SSD.isTPDBBox({ endpoint: base.source.endpoint }) ? true : e.degraded;
+            return { source: base.source, fromCache: "fresh", performers: e.performers, degraded: deg };
+          }
+          return fetchAndCache();
+        });
+      }
+      return fetchAndCache();
+      function fetchAndCache() {
+        return fetchTrendingPerformers(box, opts.perPage || 30, genders, opts.prio).then(function (r) {
+          idbJsonPut(tpKey, host, "trendingPerf",
+            { v: 2, fetchedAt: Date.now(), performers: r.performers, degraded: r.degraded });
+          return { source: base.source, fromCache: "network", performers: r.performers, degraded: r.degraded };
+        });
+      }
     });
   }
 
@@ -1287,13 +1932,19 @@
   // 本地 memo（linked/owned/收藏工作室）一并失效——会话内收藏了新工作室、
   // 或库变动后点刷新，工作室模块才不会继续读到旧 memo（空收藏）。
   function refreshAll() {
+    // 先丢配置缓存：用户点了刷新就是要按当前插件设置重来（改了回看窗口 /
+    // 默认源 / 加了新 box 之后，不该读到 30s 内的旧配置）。
+    try { if (SSD.clearConfigCache) SSD.clearConfigCache(); } catch (_) {}
     return resolveBase().then(function (base) {
-      cacheInvalidate(base.source.host);
-      invalidateLocalMemos();
-      // 图片失败负缓存也要清：网络波动时的失败记录会让重建的卡片直接跳过封面，
-      // 只清数据缓存的话刷新后封面照样空着（用户 2026-10-31）
-      try { if (SSD.clearAllImgFail) SSD.clearAllImgFail(); } catch (_) {}
-      return base;
+      // 等清完再返回：IDB 删除是异步的，提前放行会让紧接着的 force 拉取又把
+      // 刚写完的新缓存盖上（或读到还没删掉的旧条目）
+      return cacheInvalidate(base.source.host).then(function () {
+        invalidateLocalMemos();
+        // 图片失败负缓存也要清：网络波动时的失败记录会让重建的卡片直接跳过封面，
+        // 只清数据缓存的话刷新后封面照样空着（用户 2026-10-31）
+        try { if (SSD.clearAllImgFail) SSD.clearAllImgFail(); } catch (_) {}
+        return base;
+      });
     });
   }
 
@@ -1338,13 +1989,38 @@
     view: "overview", // overview|follow|latest|trending|preview|performers|studios|settings|perfFilter|studioFilter
     d: {},            // 数据集缓存: latest(=getDiscoverData) trending studios trendingPerf
     err: {},          // 数据集错误（重试可清）
+    // 手动/静默刷新失败、手里还有旧数据的数据集（2026-12-02）：数据保留、模块常驻
+    // 降暗 + 页头「刷新失败」，直到这一集成功或重开页面（缓存已在开刷时清掉）。
+    // 以前是失败即 delete _dp.d[k]，但 DOM 不会当场重绘 —— 结果是「数据没了、卡片
+    // 还亮着可点」，看着像刚刷新过，切个视图又突然全空。
+    stale: {},
     loading: {},      // 数据集加载中标记
     progress: null,   // latest 拉取进度 {done,total}（4a，仅加载态文案）
     fetchedAt: 0,     // 数据集最新 fetchedAt（页头相对时间）
     search: "", page: 1,
+    previewSort: "date-asc", // 预告的会话内排序（重开页面回到发布日期升序）
+    // 标签筛选（K1）：与搜索框同口径，只筛本地已拉到的数据；tagBase 是
+    // 「搜索排序之后、标签之前」的那批，标签面板拿它算每个标签的条数
+    tags: null,       // TF.newRules()：inc/exc/all
+    tagUi: null,      // TF.newUi()：面板开合/搜索词/焦点/滚动
+    tagBase: [],      // 本帧的 [{sc, ...}]，只在 render 里填
     boxes: [],        // 已配置 stash-box（数据源下拉）
     refreshing: false,
+    // 本轮刷新的进度与结果（页头文案 + 模块降暗都读这三个）
+    refreshKeys: [],     // 本轮要重取的数据集：四族主数据集 + 当前视图的次级榜单
+    refreshPending: null, // 还没落地的数据集标记；null = 不在刷新中
+    refreshNote: null,   // 页头后缀 { text, until, fail }
+    // 首屏/切视图的加载态（用户 2026-12-02）：刷新那套 refreshing 只在点按钮时才置，
+    // 首次安装或旧版本升上来缓存全冷时页头是空白的。这里按「当前视图依赖」单独记账：
+    // booting 里是还没落地的数据集，bootTotal 是本轮依赖数（页头写「加载中 n/N」）
+    booting: {},
+    bootTotal: 0,
+    dsAt: {},          // 各数据集自己的 fetchedAt；整视图就绪才并进 fetchedAt
     followOpenKey: null, // 关注分组展开态（会话级；单一 key = 手风琴，最多展开一位）
+    // 关注页分组顺序快照（用户 2026-12-02）：读完一组不该当场沉底 —— 那会把正在
+    // 看的分组从视窗里换走。快照在「重新取数 / 重进关注页 / 全部已读 / 关注变动」
+    // 时清空重排，读状态变化只就地改数字（paintFollowCounts）
+    followSeq: null,
     perfGroup: null,  // 演员过滤视图：actorsWithNew 分组引用
     perfFrom: null,   // 进入演员过滤视图前的来源视图（返回按钮回到这里）
     studioGroup: null, // 工作室过滤视图：studio 分组引用
@@ -1355,29 +2031,42 @@
     refs: {},         // chrome 元素引用（head/tabs/toolbar/content）
   };
 
+  // 回归 O1：写失败至少要看见一次，否则「改完刷新又变回旧的」永远查不到原因
+  var _prefsWarned = false;
+
   function dpSetPrefs(patch) {
     try {
       var p = dpPrefs();
-      Object.keys(patch || {}).forEach(function (k) { p[k] = patch[k]; });
+      var changed = {};
+      Object.keys(patch || {}).forEach(function (k) {
+        // 值没变就不上传：进页面时会把服务端那份回写镜像，逐键比过后只传真正
+        // 变的字段；否则每次开页都白写一次 meta-prefs.json（rev 还会乱跳）
+        if (JSON.stringify(p[k]) !== JSON.stringify(patch[k])) changed[k] = patch[k];
+        p[k] = patch[k];
+      });
       localStorage.setItem(LS_PREFIX + "prefs", JSON.stringify(p));
+      // 跨设备（2026-12-02）：本机先落（即时生效）+ 服务器整份写，失败会 toast。
+      // 不能等服务器回来再改 UI —— 列表过滤/取数是同步读这份的。
+      try {
+        if (SSD.dpSharedPrefs && Object.keys(changed).length) {
+          SSD.dpSharedPrefs.patch({ prefs: changed });
+        }
+      } catch (_) {}
       return true;
     } catch (err) {
       // 配额满时 setItem 抛 QuotaExceededError：以前静默吞掉，用户以为改了，
       // 一刷新就回到旧值（论坛反馈「选完 TPDB 切不回来」的候选原因）
       console.warn("[SSD] prefs write failed:", err);
+      if (!_prefsWarned) {
+        _prefsWarned = true;
+        try {
+          SSD.toast(tc("设置未能保存：浏览器存储写不进去（可能已满），这次修改刷新后会丢失",
+            "Setting not saved — browser storage rejected the write (it may be full). This change is lost on reload."),
+            { duration: 8000 });
+        } catch (_) {}
+      }
       return false;
     }
-  }
-
-  // 一次性迁移（用户 2026-10-27）：旧 key skipPreviewNotify（"预告不提醒"，默认开）
-  // → 新 key notifyPreviewScenes（"预告也计入提醒"，默认关）。两者语义相反，默认
-  // 行为等价，所以只有明确选过「要提醒预告」（旧值 false）的用户需要补一条 true。
-  function migratePreviewPref() {
-    var p = dpPrefs();
-    if (!Object.prototype.hasOwnProperty.call(p, "skipPreviewNotify")) return;
-    if (p.skipPreviewNotify === false) p.notifyPreviewScenes = true;
-    delete p.skipPreviewNotify;
-    try { localStorage.setItem(LS_PREFIX + "prefs", JSON.stringify(p)); } catch (_) {}
   }
 
   // ── 关注 store（§6.1 轻量订阅，localStorage；P5 补轮询/收藏导入）────────
@@ -1394,12 +2083,98 @@
   }
 
   function followStore() {
+    var raw;
+    try { raw = localStorage.getItem(FOLLOW_KEY); } catch (_) { return { performers: {} }; }
+    if (!raw) return { performers: {} };
     try {
-      var raw = localStorage.getItem(FOLLOW_KEY);
-      var o = raw ? JSON.parse(raw) : null;
+      var o = JSON.parse(raw);
       return (o && typeof o === "object" && o.performers) ? o : { performers: {} };
-    } catch (_) { return { performers: {} }; }
+    } catch (err) {
+      purgeBadKey(FOLLOW_KEY, raw, "follow json");
+      return { performers: {} };
+    }
   }
+
+  // ── 共享元数据通道（plugin-data/stashDiscover/meta-*.json）───────────────
+  // 关注名单以前只在本机 localStorage：换设备、换浏览器就没了（论坛 #63）。
+  // 四份分开存、各自带 rev。写一律「先服务器、成功后再落本地」，失败当场报错；
+  // 不做离线队列、不做后台重试 —— 「看着成功其实没写」比慢一点糟得多。
+  // 客户端本体在主 JS（SSD.dpMeta）：忽略按钮在原生场景页也会用，那边没加载
+  // 本模块也得能写。这里只做转发，rev 表是同一张。
+  // 只存两种语言的原文，用到时再 tc —— 这里写成 tc(...) 会在模块加载那一刻就把语言
+  // 定死，结果中文提示里嵌进英文名（「另一台设备刚改过Follow」，用户 2026-12-02 撞到）
+  var META_LABEL = {
+    follow: ["关注", "Follow"], ignore: ["忽略", "Ignore"],
+    gender: ["性别偏好", "Gender filter"], read: ["已读记录", "Read marks"],
+  };
+  function metaLabel(name) {
+    var pair = META_LABEL[name];
+    return pair ? tc(pair[0], pair[1]) : name;
+  }
+
+  function metaGet(name) { return SSD.dpMeta.get(name); }
+  function metaPut(name, data) { return SSD.dpMeta.put(name, data); }
+  function metaReload(name) { return SSD.dpMeta.reload(name); }
+  function metaSetRev(name, rev) { SSD.dpMeta.setRev(name, rev); }
+  function metaFailToast(name, r) {
+    SSD.toast(tc(metaLabel(name) + "没能保存：" + ((r && r.error) || "未知原因") + "（这次修改没有生效）",
+      metaLabel(name) + " was not saved: " + ((r && r.error) || "unknown") + " — the change did not apply"),
+      { duration: 8000 });
+  }
+  function metaStaleToast(name) {
+    SSD.toast(tc("另一台设备刚改过" + metaLabel(name) + "，已同步最新版本，请再操作一次",
+      "Another device just changed " + metaLabel(name) + " — synced the latest, please try again"),
+      { duration: 7000 });
+  }
+
+  // 性别偏好同样走共享通道：服务端有就用服务端的，没有才把本机这份传上去。
+  function genderBootstrap() {
+    return metaGet("gender").then(function (r) {
+      if (!r) return;
+      metaSetRev("gender", r.rev);
+      var arr = r.data && r.data.filter;
+      if (Array.isArray(arr) && arr.length) {
+        var ok = arr.filter(isValidGender);
+        if (ok.length) {
+          try { dpSetPrefs({ genderFilter: ok }); } catch (_) {}
+          if (_dp.refs.page) { try { render(); } catch (_) {} }
+        }
+        return;
+      }
+      return metaPut("gender", { filter: genderFilterPrefs(dpPrefs()) })
+        .then(function (w) { if (!w.ok) metaFailToast("gender", w); });
+    }).catch(function (e) {
+      SSD.toast(tc("性别偏好读取失败：" + ((e && e.message) || e), "Could not read the gender preference: " + ((e && e.message) || e)),
+        { duration: 8000 });
+    });
+  }
+
+  // 首次进页面：服务端有就以服务端为准；服务端为空才把本机这份传上去（一次性迁移）。
+  function followBootstrap() {
+    return metaGet("follow").then(function (r) {
+      if (!r) return;
+      metaSetRev("follow", r.rev);
+      if (r.data && r.data.performers && Object.keys(r.data.performers).length) {
+        try { localStorage.setItem(FOLLOW_KEY, JSON.stringify({ performers: r.data.performers })); } catch (_) {}
+        if (_dp.refs.page) { try { render(); } catch (_) {} }
+        return;
+      }
+      var local = followStore();
+      if (!Object.keys(local.performers).length) return;
+      return metaPut("follow", local).then(function (w) { if (!w.ok) metaFailToast("follow", w); });
+    }).catch(function (e) {
+      SSD.toast(tc("关注名单读取失败：" + ((e && e.message) || e), "Could not read the follow list: " + ((e && e.message) || e)),
+        { duration: 8000 });
+    });
+  }
+  // 忽略记录同理（论坛 #63 的同一套口径）：服务端有就以服务端为准，为空才把
+  // 本机这份传上去（一次性迁移）。实现在主 JS（SSD.ignoreSync）—— 发现页关掉
+  // 时演员页的发现 tab 也要用它，两处共用一份节流（5 分钟）。
+  function ignoreBootstrap() {
+    if (SSD.ignoreSync) return SSD.ignoreSync();
+    return Promise.resolve();
+  }
+
   function followList() {
     var out = [], m = followStore().performers;
     Object.keys(m).forEach(function (k) { out.push(m[k]); });
@@ -1407,15 +2182,40 @@
     return out;
   }
   function followHas(stashId) { return !!followStore().performers[String(stashId)]; }
+  // 关注/取消关注：先写服务器，成功才落本地并返回新状态（Promise<boolean>）。
+  // 失败时不改本地、弹错误；stale 说明别的设备先改过 → 拉最新覆盖本地并让用户重来。
   function followToggle(meta) {
     var st = followStore(), k = String(meta.stashId);
-    if (st.performers[k]) delete st.performers[k];
-    else st.performers[k] = {
-      stashId: k, endpoint: meta.endpoint || "", name: meta.name || "",
-      image: meta.image || null, localId: meta.localId || null, addedAt: Date.now(),
-    };
-    try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(st)); } catch (_) {}
-    return !!st.performers[k];
+    var next = { performers: {} };
+    Object.keys(st.performers).forEach(function (kk) { next.performers[kk] = st.performers[kk]; });
+    var on;
+    if (next.performers[k]) { delete next.performers[k]; on = false; }
+    else {
+      next.performers[k] = {
+        stashId: k, endpoint: meta.endpoint || "", name: meta.name || "",
+        image: meta.image || null, localId: meta.localId || null, addedAt: Date.now(),
+      };
+      on = true;
+    }
+    return metaPut("follow", next).then(function (r) {
+      if (r.ok) {
+        try { localStorage.setItem(FOLLOW_KEY, JSON.stringify(next)); } catch (_) {}
+        // 关注集合变了 = 分组集合变了，顺序快照作废（用户 2026-12-02）
+        _dp.followSeq = null;
+        return on;
+      }
+      if (r.stale) {
+        return metaReload("follow").then(function (srv) {
+          if (srv && srv.data && srv.data.performers) {
+            try { localStorage.setItem(FOLLOW_KEY, JSON.stringify({ performers: srv.data.performers })); } catch (_) {}
+          }
+          metaStaleToast("follow");
+          return followHas(k);
+        });
+      }
+      metaFailToast("follow", r);
+      return !on;          // 写失败 = 状态没变：把原状态还回去
+    });
   }
 
   // ── 已读 store（§6.4 场景级：点开/加入库即消）────────────────────────────
@@ -1436,11 +2236,16 @@
   }
   function readStore() {
     if (_readCache) return _readCache;
+    var raw = null;
+    try { raw = localStorage.getItem(READ_KEY); } catch (_) { raw = null; }
+    if (!raw) { _readCache = { marks: {} }; return _readCache; }
     try {
-      var raw = localStorage.getItem(READ_KEY);
-      var o = raw ? JSON.parse(raw) : null;
+      var o = JSON.parse(raw);
       _readCache = (o && typeof o === "object" && o.marks) ? o : { marks: {} };
-    } catch (_) { _readCache = { marks: {} }; }
+    } catch (err) {
+      purgeBadKey(READ_KEY, raw, "read marks json");
+      _readCache = { marks: {} };
+    }
     if (pruneRead(_readCache)) {
       try { localStorage.setItem(READ_KEY, JSON.stringify(_readCache)); } catch (_) {}
     }
@@ -1448,14 +2253,176 @@
   }
   function sceneKey(endpoint, sceneId) { return String(endpoint).toLowerCase() + ":" + String(sceneId).toLowerCase(); }
   function readIs(endpoint, sceneId) { return !!readStore().marks[sceneKey(endpoint, sceneId)]; }
+
+  // ── 已读记录：批量提交（2026-12-01）──────────────────────────────────────
+  // 这是全插件最热的一条写路径：快速翻场景时一秒能标十几条，逐条写服务器
+  // 既慢又会自己撞 rev。所以内存先记、攒起来提交：
+  //   · 触发点 —— 弹窗关闭、切视图、pagehide，外加 1.5 秒静默兜底
+  //   · 失败 —— 整批当场作废（内存与本地镜像都撤掉），只弹一次提示带「重试」；
+  //     除此之外任何触发点都不会再发这一批，页面重开也不补传（用户 2026-12-01 定：
+  //     失败就是失败，让用户自己判断要不要点重试，不做「过一会儿偷偷写进去」）
+  //   · stale —— 别的设备先写过：并集后在同一批里再提交一次（这是并发冲突，
+  //     不是失败重试；只重来一次，再失败就走失败路径）
+  var READ_FLUSH_MS = 1500;
+  var _readDirty = false, _readBatch = {}, _readTimer = 0, _readFailed = null;
+  var _readChain = Promise.resolve();
+
+  function readFlushSoon() {
+    if (_readTimer) return;
+    _readTimer = setTimeout(function () { _readTimer = 0; readFlush(); }, READ_FLUSH_MS);
+  }
+
+  // 失败原因说人话：用户要看见「超时 / 文件占用」这种能自己判断的原因
+  function readFailReason(w) {
+    var e = String((w && w.error) || "");
+    if (/timeout|timed out|超时|aborted|AbortError/i.test(e)) {
+      return tc("请求超时，服务器没有响应", "the request timed out");
+    }
+    if (/winerror 32|winerror 33|EBUSY|ETXTBSY|占用|busy|locked/i.test(e)) {
+      return tc("服务器上的文件被占用，写入被拒绝", "the file on the server is locked");
+    }
+    if (/winerror 5\b|EACCES|EPERM|permission|denied|写权限/i.test(e)) {
+      return tc("服务器上的文件没有写权限", "the server refused the write (permission)");
+    }
+    return e || tc("服务器没有响应", "no response from the server");
+  }
+
+  // 撤掉这批标记（服务端没写上，本机也不该留着 —— 留着就等于下次悄悄补传）
+  function dropReadBatch(batch) {
+    var st = readStore();
+    Object.keys(batch).forEach(function (k) {
+      if (st.marks[k] === batch[k]) delete st.marks[k];
+    });
+    _readCache = st;
+    try { localStorage.setItem(READ_KEY, JSON.stringify(st)); } catch (_) {}
+  }
+
+  function retryReadBatch() {
+    var batch = _readFailed;
+    if (!batch) return;
+    _readFailed = null;
+    var st = readStore();
+    Object.keys(batch).forEach(function (k) { st.marks[k] = batch[k]; _readBatch[k] = batch[k]; });
+    _readCache = st;
+    _readDirty = true;
+    readFlush();
+  }
+
+  // allowStale：stale 只重来一次，避免服务端一直被别人抢先时死循环
+  function submitRead(batch, allowStale) {
+    var st = readStore();
+    return metaPut("read", { marks: st.marks }).then(function (w) {
+      if (w && w.ok) {
+        _readFailed = null;
+        _readDirty = Object.keys(_readBatch).length > 0;   // 提交期间又标了新的
+        try { localStorage.setItem(READ_KEY, JSON.stringify(st)); } catch (_) {}
+        if (_readDirty) readFlushSoon();
+        return true;
+      }
+      if (w && w.stale && allowStale) {
+        var sm = (w.data && w.data.marks) || {};
+        var merged = Object.assign({}, sm);
+        Object.keys(st.marks).forEach(function (k) {
+          if (!merged[k] || st.marks[k] > merged[k]) merged[k] = st.marks[k];
+        });
+        st.marks = merged;
+        _readCache = st;
+        return submitRead(batch, false);
+      }
+      dropReadBatch(batch);
+      _readFailed = batch;
+      _readDirty = Object.keys(_readBatch).length > 0;
+      if (_readDirty) readFlushSoon();
+      SSD.toast(tc("已读记录没能保存：" + readFailReason(w),
+                   "Read marks were not saved: " + readFailReason(w)),
+        { duration: 8000, actionText: tc("重试", "Retry"), onAction: retryReadBatch });
+      return false;
+    });
+  }
+
+  function readFlush() {
+    if (_readTimer) { clearTimeout(_readTimer); _readTimer = 0; }
+    if (!_readDirty) return _readChain;
+    _readChain = _readChain.then(function () {
+      if (!_readDirty) return;
+      // 快照当前这批：提交期间新标的进 _readBatch，成功后按它判要不要再来一次
+      var batch = _readBatch;
+      _readBatch = {};
+      _readDirty = false;
+      if (!Object.keys(batch).length) return;
+      return submitRead(batch, true);
+    }).catch(function (e) {
+      // 走到这里是提交前的同步异常（metaPut 自己的失败已经在 submitRead 里处理）
+      _readFailed = null;
+      SSD.toast(tc("已读记录没能保存：" + ((e && e.message) || e),
+                   "Read marks were not saved: " + ((e && e.message) || e)),
+        { duration: 8000 });
+    });
+    return _readChain;
+  }
+
   function readMark(endpoint, sceneId) {
     var st = readStore(), now = Date.now();
-    st.marks[sceneKey(endpoint, sceneId)] = now;
+    var k = sceneKey(endpoint, sceneId);
+    st.marks[k] = now;
+    _readBatch[k] = now;
+    _readDirty = true;
     pruneRead(st);   // 顺手清过期项（§6.4 兜底）
-    try { localStorage.setItem(READ_KEY, JSON.stringify(st)); } catch (_) {}
+    readFlushSoon();
   }
   function readMarkAll(pairs) {
     pairs.forEach(function (p) { readMark(p[0], p[1]); });
+    readFlush();     // 批量标记（一键已读/整组翻完）一次提交，不等 1.5 秒
+  }
+
+  // 场景弹窗在主 JS 里，关闭时用这个入口把攒着的已读记录提交掉
+  SSD.dpReadFlush = readFlush;
+  // 离开页面/切到后台也别把攒着的丢掉（异步请求发不完，但能发一条是一条）
+  window.addEventListener("pagehide", function () { try { readFlush(); } catch (_) {} });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") { try { readFlush(); } catch (_) {} }
+  });
+
+  // 首次进页面：**服务端是唯一真相**（用户 2026-12-01 定：失败就丢、不补传）。
+  // 服务端有数据就整份接管，本机多出来的那些不合并、不上传 —— 否则「失败了
+  // 但下次打开页面又悄悄写进去」，那条错误提示就成了谎话。
+  // 唯一例外是**升级迁移**：服务端文件从没写过（rev 0 且空），本机却有旧版
+  // localStorage 的已读，说明这是这批数据第一次上服务器，上传一次并落一个
+  // 一次性标记；此后无论成败都不再走这条路。
+  var READ_SEEDED_KEY = "SSD:dp:read.seeded.v1";
+  function readBootstrap() {
+    return metaGet("read").then(function (r) {
+      if (!r) return;
+      metaSetRev("read", r.rev);
+      var sm = (r.data && r.data.marks) || {};
+      var local = readStore();
+      var localKeys = Object.keys(local.marks || {});
+      if (!Object.keys(sm).length && localKeys.length && !readSeeded()) {
+        markReadSeeded();
+        _readBatch = {};
+        localKeys.forEach(function (k) { _readBatch[k] = local.marks[k]; });
+        _readDirty = true;
+        readFlush();
+        return;
+      }
+      if (localKeys.length && Object.keys(sm).length) {
+        console.info("[SSD] read: server wins, dropped " + localKeys.length + " local mark(s)");
+      }
+      _readCache = { marks: Object.assign({}, sm) };
+      _readBatch = {};
+      _readDirty = false;
+      try { localStorage.setItem(READ_KEY, JSON.stringify(_readCache)); } catch (_) {}
+      if (_dp.refs.page) { try { render(); } catch (_) {} }
+    }).catch(function (e) {
+      SSD.toast(tc("已读记录读取失败：" + ((e && e.message) || e), "Could not read the read marks: " + ((e && e.message) || e)),
+        { duration: 8000 });
+    });
+  }
+  function readSeeded() {
+    try { return localStorage.getItem(READ_SEEDED_KEY) === "1"; } catch (_) { return true; }
+  }
+  function markReadSeeded() {
+    try { localStorage.setItem(READ_SEEDED_KEY, "1"); } catch (_) {}
   }
 
   // 未读数（关注演员的新场景 − 已读）→ "ssd:unread-changed"（§10：导航角标
@@ -1482,10 +2449,10 @@
   }
 
   // 关注页两处未读数字就地刷新（用户 2026-11-01）：顶部「N 位关注 · N 部未读」和
-  // 每个分组头的「N 部新作品 · N 部未读」。只在弹窗里翻条时用 —— 那时不能 render()，
-  // 重建会把箭头/手势脚下的卡片节点换掉。
-  // 只改文本、不重排分组：读完一组本该往下沉，但那要移动 DOM，且会让翻条序列的
-  // 顺序在翻页中途变掉。用户明确表示不需要实时重排，等下次完整渲染自然对齐。
+  // 每个分组头的「N 部新作品 · N 部未读」。点卡与弹窗翻条都不 render()（用户
+  // 2026-12-02）：重建会把弹窗箭头手里握着的卡片节点换掉，红框就摘在游离节点上。
+  // 只改文本、不重排分组：顺序由 _dp.followSeq 快照冻住，等下次显式动作（重进页 /
+  // 刷新 / 全部已读）才重排。未读归零时「全部已读」按钮也在这里收起。
   function paintFollowCounts() {
     var host = _dp.refs.content;
     if (!host || _dp.view !== "follow") return;
@@ -1518,6 +2485,9 @@
       pcount.textContent = tc(grps.length + " 位关注 · " + unreadTotal + " 部未读",
         grps.length + " followed · " + unreadTotal + " unread");
     }
+    // 「全部已读」常驻 DOM，未读归零就收起（不重渲染也得当场变）
+    var allBtn = host.querySelector(".ssd-dp-followbar .ssd-dp-btn.primary");
+    if (allBtn) allBtn.style.display = unreadTotal > 0 ? "" : "none";
   }
 
   // §6.2 收藏(❤)一键导入：库内 favorite 演员 → 关注列表。
@@ -1646,6 +2616,12 @@
     // 和旁边的 svg 图标并排时明显小一圈（用户 2026-10-30）
     close: sv('<path d="M4.5 4.5l15 15M19.5 4.5l-15 15"/>'),
   };
+  // 弹窗右上角关闭钮的叉：与场景详情弹窗（stashDiscover.js 的 MODAL_X_SVG）同一份
+  // 路径与线宽。原来这里是文字 &times; 配 font-size:22/line-height:1，墨迹中心比
+  // 30px 按钮中心高 1~2px，看着就是不居中（用户 2026-11-30）。
+  var MODAL_X = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+    'stroke-linecap="round" aria-hidden="true">' +
+    '<path d="M3.2 3.2l7.6 7.6M10.8 3.2l-7.6 7.6"/></svg>';
 
   // ── 通用小件 ─────────────────────────────────────────────────────────────
   function el(tag, cls, html) {
@@ -1653,6 +2629,30 @@
     if (cls) e.className = cls;
     if (html != null) e.innerHTML = html;
     return e;
+  }
+  // 输入框自带的清空按钮（用户 2026-11-29）：原生 ::-webkit-search-cancel-button
+  // 只在聚焦/悬停时出现，点别处就没了 —— 想清空还得先点回框里。改成自己的按钮：
+  // 只要框里有字就一直挂着，带底色、22px 圆底，比原生那个小灰叉好点。
+  // host 必须是 position:relative 的容器（按钮绝对定位到框内右侧）。
+  function attachClearX(input, host, onClear) {
+    var b = el("button", "ssd-clear-x", I.close);
+    b.type = "button";
+    b.tabIndex = -1;
+    b.title = tc("清空", "Clear");
+    b.setAttribute("aria-label", tc("清空", "Clear"));
+    var sync = function () { b.classList.toggle("on", !!input.value); };
+    input.addEventListener("input", sync);
+    input.addEventListener("compositionend", sync);
+    b.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      input.value = "";
+      sync();
+      if (onClear) onClear();
+    });
+    host.appendChild(b);
+    sync();
+    return b;
   }
   function relTime(ts) {
     if (!ts) return "";
@@ -1702,12 +2702,111 @@
   }
   function filterItems(list) {
     var q = _dp.search.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(function (it) { return itemHaystack(it).indexOf(q) !== -1; });
+    var out = q ? list.filter(function (it) { return itemHaystack(it).indexOf(q) !== -1; }) : list;
+    if (!TF) return out;
+    // 标签面板的计数以「搜索之后、标签之前」为准：一个标签被选中后，别的
+    // 标签的数字不该跟着变成 0（否则只能一个个试）
+    if (!_dp.tagBase) _dp.tagBase = [];
+    for (var i = 0; i < out.length; i++) _dp.tagBase.push(out[i]);
+    if (!tagFiltering()) return out;
+    return out.filter(function (it) { return TF.matches(it.scene, _dp.tags); });
+  }
+  // 规则对象按需建（模块先于本文件加载，但 _dp.tags 在插件脚本加载时还是 null）
+  function tagRules() {
+    if (!_dp.tags && TF) _dp.tags = TF.newRules();
+    return _dp.tags;
+  }
+  function tagUi() {
+    if (!_dp.tagUi && TF) _dp.tagUi = TF.newUi();
+    return _dp.tagUi;
+  }
+  function tagFiltering() {
+    return !!(TF && TF.isActive(tagRules()));
+  }
+  // 面板计数用的场景：tagBase 去重（同一部可能同时出现在几处）
+  function tagBaseScenes() {
+    var seen = Object.create(null), out = [];
+    (_dp.tagBase || []).forEach(function (it) {
+      var sc = it && it.scene;
+      if (!sc) return;
+      var k = (it.endpoint || "") + ":" + sc.id;
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(sc);
+    });
+    return out;
+  }
+  // 规则变了：回到第 1 页重画。K4 的「带标签问源站」打开时还要重查源站，
+  // 那部分逻辑在 tagCriterion 那一段里接管（这里只做本地筛选的重画）
+  function tagRulesChanged() {
+    _dp.page = 1;
+    render();
+  }
+  // 工具栏里的标签按钮（发现页 variant：紫色主题走 --sx-*）
+  function mountTagFilter() {
+    if (!TF) return null;
+    return TF.mount({
+      rules: tagRules(),
+      ui: tagUi(),
+      variant: "dp",
+      scenes: tagBaseScenes,
+      onChange: tagRulesChanged,
+    });
+  }
+  // 标签只在列表类视图里生效，总览 / 设置页把按钮藏起来。规则还生效时不藏 ——
+  // 否则用户在总览页找不到取消入口，只能切回列表才看见「标签 1」
+  var TAG_VIEWS = { follow: 1, latest: 1, preview: 1, trending: 1, studios: 1, perfFilter: 1, studioFilter: 1 };
+  function syncTagFilter() {
+    var w = _dp.refs.tagf;
+    if (!w) return;
+    var hide = !TAG_VIEWS[_dp.view] && !tagFiltering();
+    if (w.hidden !== hide) {
+      w.hidden = hide;
+      syncToolbar();       // 可见性变了，单行装不装得下的判定也要重算
+    }
+    if (w.ssdRefresh) w.ssdRefresh();
+  }
+  // 设置页的开关：开 → 挂回按钮；关 → 摘掉并把规则清空（否则列表还在被筛着，
+  // 却找不到取消的地方）
+  function syncTagButtonMount() {
+    var refs = _dp.refs;
+    if (!TF || !refs.bar) return;
+    var want = dpPrefs().tagButton !== false;
+    if (want && !refs.tagf) {
+      refs.tagf = mountTagFilter();
+      if (refs.tagf) refs.bar.insertBefore(refs.tagf, refs.selbar || null);
+    } else if (!want && refs.tagf) {
+      refs.tagf.remove();
+      refs.tagf = null;
+      TF.clear(tagRules());
+    }
+    syncToolbar();
+  }
+  // 场景内演员数（找单人场景用）。performers 元素有两种形态：stash-box 的
+  // {as, performer} 与本地场景的 {performer}，都按「有 performer 主体」计数，
+  // 别用数组长度——空占位元素也算进去会让 0 人场景不沉底。
+  function perfCountOf(sc) {
+    var list = (sc && sc.performers) || [];
+    var n = 0;
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (p && (p.performer || p.name)) n++;
+    }
+    return n;
   }
   function sortItems(list, sort) {
     var out = list.slice();
-    if (sort === "date-asc") {
+    if (sort === "perf-asc" || sort === "perf-desc") {
+      var sign = sort === "perf-asc" ? 1 : -1;
+      out.sort(function (a, b) {
+        var na = perfCountOf(a.scene), nb = perfCountOf(b.scene);
+        // 没有演员主体的场景恒沉底，与方向无关
+        if (!na && !nb) return 0;
+        if (!na) return 1;
+        if (!nb) return -1;
+        return (na - nb) * sign;
+      });
+    } else if (sort === "date-asc") {
       out.sort(function (a, b) { return String(a.scene.release_date || "").localeCompare(String(b.scene.release_date || "")); });
     } else if (sort === "title") {
       out.sort(function (a, b) {
@@ -1748,6 +2847,42 @@
     var keep = cols * n;
     if (kids.length > keep) kids.slice(keep).forEach(function (k) { k.remove(); });
   }
+  // 骨架占位（总览加载态）：盒模型与真实卡一致，数据落地时模块高度不变。
+  // 场景卡容器必须直接用真实的 .ssd-card-grid —— 列宽/间距由
+  // repeat(auto-fill, minmax(--ssd-card-min,1fr)) 决定，自己另起一个类会拿到
+  // display:block，卡片变成整宽竖排（trimRows 只数到 1 列，骨架高达 2099）。
+  // 缩略图 238:138 + 固定 173px 文案区（实测 312-138-1）；迷你卡 = 10px 内边距
+  // + 44px 头像（实测 65）。行数由 trimRows 按实际列数裁。
+  function skelGrid(kind, nRows) {
+    var mini = kind === "mini";
+    var g = el("div", (mini ? "ssd-dp-grid mini" : "ssd-card-grid ssd-dp-grid") + " is-skel");
+    var n = Math.max(1, nRows) * 12;
+    for (var i = 0; i < n; i++) {
+      if (mini) {
+        var m = el("div", "ssd-dp-mini is-skel");
+        m.appendChild(el("span", "ssd-skel-ava"));
+        var t = el("div", "ssd-skel-l");
+        t.appendChild(el("i")); t.appendChild(el("i"));
+        m.appendChild(t);
+        g.appendChild(m);
+      } else {
+        var c = el("div", "ssd-skel-card");
+        c.appendChild(el("div", "ssd-skel-thumb"));
+        c.appendChild(el("div", "ssd-skel-text"));
+        g.appendChild(c);
+      }
+    }
+    return g;
+  }
+
+  // 模块占位：有错给三态框（带重试），否则给等高骨架
+  function modPlaceholder(s, kind, nRows, err, retryFn) {
+    if (err) { secBody(s, "error", errText(err), retryFn); return; }
+    var g = skelGrid(kind, nRows);
+    s.appendChild(g);
+    trimRows(g, nRows);
+  }
+
   function stateBox(kind, msg, retryFn) {
     var b = el("div", "ssd-dp-state");
     if (kind === "loading") {
@@ -1765,48 +2900,457 @@
     return b;
   }
 
+  // 回归 F3：这一轮到底有没有拿到内容。三种都算「不知道」，不能写成「0 条」：
+  //   · 源全挂（_dp.err.latest）
+  //   · 这个源上没有关联演员（linkedCount=0，断源/换源后最典型）
+  //   · 只剩一份空洞缓存（fromCache=stale 且条数 0）
+  function dataBlind(d, count) {
+    if (!d) return false;
+    if (_dp.err && _dp.err.latest) return true;
+    if (!d.linkedCount) return true;
+    return !count && d.fromCache === "stale";
+  }
+  // 「—」的悬停说明：数字为什么是未知，按三种原因分开写
+  function blindReason(d) {
+    if (_dp.err && _dp.err.latest) return tc("这一轮没能从数据源取到内容", "This round could not load the source");
+    if (d && !d.linkedCount) return tc("这个源上还没有关联演员，匹配不出内容", "No linked performers on this source, so nothing can be matched");
+    return tc("显示的是上次缓存", "showing the last cached run");
+  }
+
+  // ── 刷新反馈：页头文案 + 模块降暗（用户 2026-11-15）─────────────────────
+  // 主动刷新不清卡：卡片降到半透明 + 图标转圈，数据集落地就整块亮回来。
+  // 页头同时给出进度（2/4）和本轮结果（+3 / 无新增 / 2/4 失败）。
+  var REFRESH_NOTE_MS = 10000;
+  var _noteTimer = 0;
+
+  // 场景 id 集合：三个场景数据集内容结构不同，统一摊成 { id: 1 } 才能做差集
+  // （trendingPerf 是演员榜，不是场景，不参与新增计数）
+  function sceneIdsOf(list) {
+    var out = {};
+    (list || []).forEach(function (it) {
+      var id = it && it.scene && it.scene.id;
+      if (id != null) out[String(id)] = 1;
+    });
+    return out;
+  }
+  function datasetSceneIds(k, d) {
+    if (!d) return null;
+    if (k === "latest") {
+      var out = sceneIdsOf(d.latest);
+      var pv = sceneIdsOf(d.preview);
+      Object.keys(pv).forEach(function (id) { out[id] = 1; });
+      (d.actorsWithNew || []).forEach(function (g) {
+        var s = sceneIdsOf(g && g.items);
+        Object.keys(s).forEach(function (id) { out[id] = 1; });
+      });
+      return out;
+    }
+    if (k === "trending" || k === "studios") return sceneIdsOf(d.items);
+    return null;
+  }
+
+  function fmtClock(ts) {
+    if (!ts) return "";
+    var d = new Date(ts);
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+
+  function refreshDoneCount() {
+    var keys = _dp.refreshKeys || [], pend = _dp.refreshPending, n = 0;
+    keys.forEach(function (k) { if (!pend || !pend[k]) n++; });
+    return n;
+  }
+
+  // 次级数据集：只在它自己的位置报更新时间，不进页头「更新时间」窗口
+  // （用户 2026-12-02：累计热度独立查询、独立更新，别把整页伪装成刚更新）
+  var SECONDARY_DATASETS = { popular: 1 };
+  // 首屏加载态（用户 2026-12-02）：刷新那套只对手动刷新生效，首屏/切视图必须另记一笔，
+  // 否则冷启动十几秒页头什么也不写（relTime(0) 是空串）。这里只数「当前视图依赖」。
+  function bootMark(k) {
+    if (_dp.refreshing) return;                 // 手动刷新有自己的 n/N，别两套叠着写
+    // 新一轮（上一批已经全部落地）从零开始数：否则单条重试会显示成「3/4」
+    if (!bootPendingCount()) _dp.bootTotal = 0;
+    if (!_dp.booting[k]) _dp.booting[k] = true;
+    _dp.bootTotal = Math.max(_dp.bootTotal || 0, bootPendingCount());
+  }
+  function bootDone(k) {
+    if (_dp.booting[k]) delete _dp.booting[k];
+  }
+  // 次级数据集（累计热度）不计入页头「加载中 n/N」：它在内容区有自己的骨架，
+  // 拉它不该让整页状态跳动（用户 2026-12-02：独立查询、独立更新）
+  function bootPendingCount() {
+    return Object.keys(_dp.booting || {}).filter(function (k) { return !SECONDARY_DATASETS[k]; }).length;
+  }
+  // 清数据重取（换源 / 改窗口 / 重置设置）：时间戳和首屏记账一起清，
+  // 否则页头会挂着上一轮的时间，新请求也不计入「加载中 n/N」
+  function resetDataState() {
+    _dp.d = {}; _dp.err = {}; _dp.stale = {}; _dp.fetchedAt = 0;
+    _dp.dsAt = {}; _dp.booting = {}; _dp.bootTotal = 0;
+    _dp.page = 1;
+    setRefreshNote(null);
+  }
+  // 本轮首屏收尾：依赖全部 settle 且确实有失败时，把失败口径写进页头。
+  // 以前只有 doRefresh 的收尾会 setRefreshNote({fail})，首屏失败就变成「刚更新 + 全错误框」。
+  function finishBoot() {
+    if (_dp.refreshing || bootPendingCount()) return;
+    var keys = viewDataKeys(_dp.view);
+    if (!keys.length) return;
+    var failedKeys = keys.filter(function (k) { return !!_dp.err[k]; });
+    if (!failedKeys.length) return;
+    var blank = 0;
+    failedKeys.forEach(function (k) {
+      if (!_dp.d[k]) { blank++; return; }
+      // 有旧数据、只是这一轮没拉到：按「刷新失败」弱提示，卡片照常亮着，
+      // 别用「N/M 失败」这种加载失败口径（用户 2026-12-02）
+      _dp.err[k] = null;
+      markStale(k, true);
+    });
+    if (blank) {
+      setRefreshNote({ text: tc(blank + "/" + keys.length + " 失败", blank + "/" + keys.length + " failed"), fail: true });
+    } else if (!_dp.refreshNote || !_dp.refreshNote.fail) {
+      markStale(failedKeys[0], true);
+    }
+  }
+  // 页头时间只在「这页依赖全部成功落地」时才前进：以前 Math.max 任一数据集落地就盖章，
+  // 会出现「刚刚更新」挂着、主场景卡还在骨架（用户 2026-12-02 实测 2s 盖章 / 6.1s 才有卡）
+  function stampFetchedAt() {
+    var all = viewDataKeys(_dp.view);
+    var keys = all.filter(function (k) { return !SECONDARY_DATASETS[k]; });
+    // 这一页只有次级榜单（热门 › 累计热度）：页头保持主数据时间，不动
+    if (!keys.length) return;
+    var pending = keys.some(function (k) { return !!_dp.loading[k]; });
+    var anyErr = keys.some(function (k) { return !!_dp.err[k]; });
+    if (pending || anyErr) return;
+    var at = 0;
+    keys.forEach(function (k) { at = Math.max(at, _dp.dsAt[k] || 0); });
+    if (at) _dp.fetchedAt = Math.max(_dp.fetchedAt, at);
+  }
+
+  // 累计热度自己的更新时间：节点上是 data-at，按它重算「刚刚 / N 分钟前」。
+  // 页头时间不参与（见 SECONDARY_DATASETS），这里只更新「发行时间」下拉右侧那一个节点。
+  function syncSubTime() {
+    var n = document.querySelector(".ssd-dp-subtime");
+    if (!n) return;
+    var at = Number(n.getAttribute("data-at") || 0);
+    if (at) n.textContent = relTime(at);
+  }
+
+  // 页头状态文字的唯一出口：syncChrome 与每分钟的相对时间定时器都走它，
+  // 两处各写一份必然互相覆盖。
+  function statusText() {
+    if (_dp.refreshing) {
+      var keys = _dp.refreshKeys || [];
+      return tc("更新中 " + refreshDoneCount() + "/" + keys.length,
+        "Updating " + refreshDoneCount() + "/" + keys.length);
+    }
+    // 首屏/切视图：优先报加载进度，别让页头空着（冷启动实测空白 20s+）
+    var bp = bootPendingCount();
+    if (bp) {
+      var total = Math.max(_dp.bootTotal || 0, bp);
+      return tc("加载中 " + Math.max(0, total - bp) + "/" + total,
+        "Loading " + Math.max(0, total - bp) + "/" + total);
+    }
+    var base = relTime(_dp.fetchedAt);
+    var note = _dp.refreshNote;
+    // 失败类不带 until（常驻到下次成功），结果类 10 秒后自动退回纯时间
+    var live = !!note && (!note.until || Date.now() <= note.until);
+    if (!live) return base;
+    if (note.fail) {
+      // 失败文案保持极短：页头一行不换行，窄屏也别把刷新按钮挤走（用户 2026-12-02）。
+      // 手动刷新失败 = 「刷新失败」；静默刷新失败 = 「2 天前快照 · 更新失败」。
+      return note.text;
+    }
+    return base + " · " + note.text;
+  }
+
+  // 静默刷新失败时缓存有多旧：页头只用最短写法（2 天 / 3 小时），越长越挤
+  function staleAgeLabel() {
+    var at = 0;
+    Object.keys(_dp.stale || {}).forEach(function (k) {
+      if (_dp.stale[k] && _dp.dsAt[k] && (!at || _dp.dsAt[k] < at)) at = _dp.dsAt[k];
+    });
+    if (!at) return "";
+    var ms = Date.now() - at;
+    if (ms < 0) return "";
+    var h = Math.floor(ms / 3600000);
+    if (h < 1) h = 1; // 不到 1 小时按 1 小时报：页头只放得下「N 小时前快照」，不写“刚刚”
+    if (h < 24) return tc(h + " 小时", h + "h");
+    return tc(Math.floor(h / 24) + " 天", Math.floor(h / 24) + "d");
+  }
+
+  function clearNoteTimer() {
+    if (_noteTimer) { clearTimeout(_noteTimer); _noteTimer = 0; }
+  }
+  function setRefreshNote(note) {
+    clearNoteTimer();
+    _dp.refreshNote = note;
+    if (note && note.until) {
+      _noteTimer = setTimeout(function () {
+        _noteTimer = 0;
+        _dp.refreshNote = null;
+        syncChrome();
+      }, REFRESH_NOTE_MS);
+    }
+  }
+  // 刷新失败但手里有旧数据：保留 _dp.d、记一条 stale，模块常驻降暗 + 页头常驻
+  // 「刷新失败 / X 前快照 · 更新失败」。下一次这一集成功才清（clearStale）。
+  function markStale(k, soft) {
+    // true = 手动刷新失败（降暗 + 红字）；"soft" = 静默刷新失败（只给灰字，
+    // 不打扰：用户没点刷新，弱网下每次冷开都整页变灰太吵）
+    _dp.stale[k] = soft ? "soft" : true;
+    // 手动刷新失败的文案由调用方统一写一次（「刷新失败」），这里只补静默那份
+    if (soft && (!_dp.refreshNote || !_dp.refreshNote.fail)) {
+      var age = staleAgeLabel();
+      setRefreshNote({
+        text: age
+          ? tc(age + "前快照 · 更新失败", age + "-old snapshot · update failed")
+          : tc("更新失败", "Update failed"),
+        fail: true, soft: true,
+      });
+    }
+  }
+  function clearStale(k) {
+    if (_dp.stale[k]) delete _dp.stale[k];
+  }
+  // 失败后缀要留到恢复为止：模块内错误框被重试掉了，页头就不该还挂着「2/4 失败」
+  function clearFailNoteIfRecovered() {
+    if (!_dp.refreshNote || !_dp.refreshNote.fail) return;
+    var anyErr = Object.keys(_dp.err || {}).some(function (k) { return !!_dp.err[k]; });
+    var anyStale = Object.keys(_dp.stale || {}).some(function (k) { return !!_dp.stale[k]; });
+    if (!anyErr && !anyStale) setRefreshNote(null);
+  }
+
   // ── 数据编排（渐进加载：每个数据集到达即重渲染）──────────────────────────
   var DATASETS = {
     latest: function (o) { return getDiscoverData(o); },
     trending: function (o) { return getTrendingData(o); },
+    popular: function (o) { return getPopularData(o); },
     studios: function (o) { return getStudioData(o); },
     trendingPerf: function (o) { return getTrendingPerformers(o); },
   };
   function viewDataKeys(view) {
     switch (view) {
-      case "overview": return ["latest", "trending", "studios", "trendingPerf"];
+      // 轻的排前面：先占通道先跑完，整屏扫描那两条大请求随后才吃满带宽 ——
+      // 反过来的话轻查询会在重下载中途超时（实测「热门」15s 扑空）
+      case "overview": return ["trendingPerf", "trending", "studios", "latest"];
       case "latest": case "preview": case "follow": return ["latest"];
-      case "trending": return ["trending"];
+      // 热门视图按子 tab 只取当前那份：近期热门 或 累计热度
+      case "trending": return [trendSub() === "popular" ? "popular" : "trending"];
       case "studios": return ["studios"];
-      case "performers": return ["latest", "trendingPerf"];
+      case "performers": return ["trendingPerf", "latest"];
       case "perfFilter": return ["latest"];
       case "studioFilter": return ["studios"];
       default: return [];
     }
   }
-  function ensureData(keys, force) {
+  // 每次发起领一个号：新的接管后，旧请求回来只丢弃、不覆盖状态。
+  // 否则"重试 → 旧请求超时回来 → 界面又跳回错误"。
+  var _dataSeq = {};
+  // quiet：force 重取时不立刻把模块换成骨架。刷新要用它 —— 换成骨架会让文档
+  // 变矮，滚在底部的人被浏览器钳回顶部（骨架比真实卡片矮），而重试必须立刻有
+  // 反馈（错误框原地停着看起来就像点了没反应）。
+  function ensureData(keys, force, prio, quiet) {
+    var started = false;
     keys.forEach(function (k) {
       if (!DATASETS[k]) return;
       if (_dp.d[k] && !force) return;
-      if (_dp.loading[k]) return;
+      // force（点重试 / 刷新）必须能压过上一次还挂着的请求：无条件
+      // `if (_dp.loading[k]) return` 会让"上一次没回来时的重试"变成空操作。
+      // 上一次还挂着的请求：不再发，但要把这一条算进首屏加载态 ——
+      // 否则切视图时（例如总览正在拉 latest，切到关注）页头会空白到请求回来为止
+      if (_dp.loading[k] && !force) { bootMark(k); return; }
       if (_dp.err[k] && !force) return; // 出错后等用户重试，不自动循环
+      var seq = _dataSeq[k] = (_dataSeq[k] || 0) + 1;
       _dp.loading[k] = true; _dp.err[k] = null;
       if (k === "latest") _dp.progress = null;
-      DATASETS[k]({ force: !!force, onProgress: k === "latest" ? updateFetchProgress : null }).then(function (r) {
+      bootMark(k);
+      started = true;
+      DATASETS[k]({ force: !!force, prio: !!prio, onProgress: k === "latest" ? updateFetchProgress : null }).then(function (r) {
+        // 被更新的一轮接管时也要摘掉自己的首屏标记，否则页面会永远停在「加载中 n/N」
+        if (_dataSeq[k] !== seq) { bootDone(k); finishBoot(); return; }
         _dp.d[k] = r; _dp.loading[k] = false;
-        if (k === "latest") _dp.progress = null;
-        _dp.fetchedAt = Math.max(_dp.fetchedAt, r.fetchedAt || 0);
+        if (k === "latest") { _dp.progress = null; _dp.followSeq = null; }
+        _dp.dsAt[k] = r.fetchedAt || 0;
+        // 这一集拿到新的了：撤掉降暗标记，全部撤完页头失败字样自然消失
+        clearStale(k);
+        stampFetchedAt();
         if (k === "latest") { _dp.boxes = r.boxes || []; syncSourceSelect(); }
+        // 本轮刷新记账要在 syncChrome 之前（afterDataset 里就会读进度和文案）
+        if (_dp.refreshPending) delete _dp.refreshPending[k];
+        bootDone(k);
+        finishBoot();
+        clearFailNoteIfRecovered();
         emitUnread();
-        render();
+        afterDataset(k);
+        // SWR：陈旧缓存先出，后台那次拉取的结果挂在这里回填。不回填的话界面
+        // 一直停在旧数据 —— 后台确实写进了缓存，但当前页要重进才看得到。
+        if (r.refresh) r.refresh.then(function (fresh) {
+          // 期间点了刷新 / 重试就作废：那一轮有自己的 seq，别用旧的盖新的
+          if (_dataSeq[k] !== seq) return;
+          if (!fresh) {
+            // bgRefresh 失败会 resolve 成 null（不是异常）：缓存和数据都留着，这一块
+            // 压暗 + 页头「2 天前快照 · 更新失败」，下一次成功自动撤（用户 2026-12-02）
+            markStale(k, true);
+            clearFailNoteIfRecovered();
+            syncChrome();
+            return;
+          }
+          _dp.d[k] = fresh;
+          // SWR 回填也是一次换数据：分组顺序跟着新数据重排
+          if (k === "latest") _dp.followSeq = null;
+          _dp.dsAt[k] = fresh.fetchedAt || _dp.dsAt[k] || 0;
+          clearStale(k);
+          clearFailNoteIfRecovered();
+          stampFetchedAt();
+          if (k === "latest") { _dp.boxes = fresh.boxes || []; syncSourceSelect(); }
+          afterDataset(k);
+        });
       }).catch(function (e) {
+        if (_dataSeq[k] !== seq) { bootDone(k); finishBoot(); return; }
         _dp.loading[k] = false;
         if (k === "latest") _dp.progress = null;
         _dp.err[k] = e;
-        render();
+        if (_dp.refreshPending) delete _dp.refreshPending[k];
+        bootDone(k);
+        finishBoot();
+        afterDataset(k);
       });
     });
+    // 重试要立刻有反馈：以前只清 err 不重绘，错误框会原地停到下次超时，
+    // 看起来就是"点了重试毫无反应"（用户 2026-11-12）
+    if (started && force && !quiet) {
+      var patched = false;
+      keys.forEach(function (k) { if (refreshModules([k])) patched = true; });
+      if (!patched) render();
+    }
   }
+  // 数据集 → 依赖它的总览模块。落地时只重画这几块，别整页 innerHTML="" 重建：
+  // 一重建就 6 块一起拆、封面重新解码、模块高度抖一次（实测文档高度 1523→1917）。
+  var MODULES_OF_DATASET = {
+    latest: ["actors", "latest", "preview", "performers"],
+    trending: ["trending"],
+    popular: ["trending"],     // 累计热度与热门共用「热门」模块
+    studios: ["studios"],
+    trendingPerf: ["performers"],
+  };
+  // 反查：一个模块要等它依赖的数据集全部落地才亮。「发现演员」同时吃 latest 和
+  // trendingPerf —— 只按 MODULES_OF_DATASET 的话，latest 一到它就跟着亮了，但榜还
+  // 没回来（实测 latest 1s、trendingPerf 4.6s，会亮 3 秒多才回填）。
+  var MODULE_DEPS = {
+    actors: ["latest"], latest: ["latest"], preview: ["latest"],
+    performers: ["latest", "trendingPerf"],
+    trending: ["trending"], studios: ["studios"],
+  };
+  // 「热门」模块的依赖随子 tab 换：累计热度时等 popular 落地才算亮
+  function moduleDeps(mod) {
+    if (mod === "trending") return [trendSub() === "popular" ? "popular" : "trending"];
+    return MODULE_DEPS[mod] || [];
+  }
+  function moduleWaiting(mod) {
+    var pend = _dp.refreshPending;
+    if (!pend) return false;
+    var deps = moduleDeps(mod);
+    for (var i = 0; i < deps.length; i++) if (pend[deps[i]]) return true;
+    return false;
+  }
+  // 刷新中：总览按模块降暗（各模块等自己的数据集），钻取/列表视图没有模块头，
+  // 整片降暗。设置与已忽略管理不是数据视图，别把它们糊成半透明。
+  var DATA_VIEWS = {
+    latest: 1, preview: 1, trending: 1, studios: 1, follow: 1,
+    performers: 1, perfFilter: 1, studioFilter: 1,
+  };
+  // 这一块里有数据集是「刷新失败、正在显示旧数据」：模块常驻降暗，直到成功
+  function moduleStale(mod) {
+    // 「热门」模块两套数据（近期 / 累计热度）共用一块：任一份是旧的就压暗，
+    // 不跟当前子 tab 走 —— 刷新失败时切子 tab 也不该有一半亮着
+    var deps = mod === "trending" ? ["trending", "popular"] : moduleDeps(mod);
+    for (var i = 0; i < deps.length; i++) if (_dp.stale[deps[i]] === true) return true;
+    return false;
+  }
+  function viewHasStale() {
+    var keys = viewDataKeys(_dp.view);
+    for (var i = 0; i < keys.length; i++) if (_dp.stale[keys[i]] === true) return true;
+    return false;
+  }
+  function syncBusyMarks() {
+    var c = _dp.refs.content;
+    if (!c) return;
+    var on = !!(_dp.refreshing && _dp.refreshPending);
+    var stale = viewHasStale();
+    if (_dp.view !== "overview") {
+      c.classList.toggle("is-refreshing", on && !!DATA_VIEWS[_dp.view]);
+      c.classList.toggle("is-stale", stale && !!DATA_VIEWS[_dp.view]);
+      return;
+    }
+    c.classList.remove("is-refreshing");
+    c.classList.remove("is-stale");
+    c.querySelectorAll(".ssd-dp-sec[data-mod]").forEach(function (s) {
+      var mod = s.getAttribute("data-mod");
+      // is-busy 会带转圈图标，只能表示「加载中」；旧数据压暗单独用 is-stale，
+      // 否则失败后模块标题还在转，看着像永远没加载完
+      s.classList.toggle("is-busy", !!(on && moduleWaiting(mod)));
+      s.classList.toggle("is-stale", !!(stale && moduleStale(mod)));
+    });
+  }
+
+  function afterDataset(k) {
+    syncChrome();
+    // 当前视图用不到这条数据（刷新会顺带拉另外几个数据集）：只更新页头，
+    // 别整页重建 —— 重建会把当前视图的卡片全部重做，封面重新解码
+    if (viewDataKeys(_dp.view).indexOf(k) < 0) return;
+    if (refreshModules([k])) return;
+    render();
+  }
+
+  // 就地把这些数据集对应的模块换掉；返回 false = 当前视图不能局部刷新（调用方 render）
+  function refreshModules(datasetKeys) {
+    if (_dp.view !== "overview") return false;
+    var c = _dp.refs.content;
+    if (!c) return false;
+    var rows = overviewRows();
+    var ids = [];
+    (datasetKeys || []).forEach(function (k) {
+      (MODULES_OF_DATASET[k] || []).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
+    });
+    var done = 0;
+    // 换模块会把卡片重建一遍：新 img 解码前卡高是矮的，文档瞬时变短，浏览器就把
+    // 滚到底的人钳回顶部（实测 scrollTop 765→390→0，而 JS 一次都没写过它）。
+    // 建完把位置写回去，下一帧再兜一次 —— 封面解码是在本任务之后才完成的。
+    var keepY = pageScrollTop();
+    ids.forEach(function (id) {
+      if (!moduleShown(id)) return;
+      var old = c.querySelector('.ssd-dp-sec[data-mod="' + id + '"]');
+      if (!old || !old.parentNode) return;
+      // 占位容器先插进原位置再建：trimRows 靠真实布局数每行列数，脱离文档会全塌成 1 列
+      var holder = el("div", "ssd-dp-swap");
+      old.parentNode.insertBefore(holder, old);
+      old.parentNode.removeChild(old);
+      renderModule(id, holder, rows);
+      // 本轮刷新里「要等的东西已经到齐」的模块淡入回全亮；还要继续等的（发现演员
+      // 等 trendingPerf）不加 —— 动画会盖掉 is-busy 的半透明，让它提前亮起来
+      if (_dp.refreshPending && !moduleWaiting(id)) {
+        var made = holder.querySelector(".ssd-dp-sec");
+        if (made) made.classList.add("ssd-sec-brighten");
+      }
+      var p = holder.parentNode;
+      while (holder.firstChild) p.insertBefore(holder.firstChild, holder);
+      p.removeChild(holder);
+      done++;
+    });
+    if (!done) return false;
+    SSD.layoutCardGrid();
+    applySelMarks();
+    if (_dp.sel.on) syncSelBar();
+    setPageScrollTop(keepY);
+    // 刚重建的模块是新元素、没有 is-busy：「发现演员」要等 trendingPerf 时得把它
+    // 重新标回降暗态，否则会在数据没到之前先亮一下
+    syncBusyMarks();
+    requestAnimationFrame(function () { setPageScrollTop(keepY); });
+    return true;
+  }
+
+
   // 4a：批量进度只刷新加载态文案；节流避免整页高频重绘（用户 2026-10-26）
   var _progressTimer = 0;
   function updateFetchProgress(done, total) {
@@ -1814,8 +3358,9 @@
     if (_progressTimer) return;
     _progressTimer = setTimeout(function () {
       _progressTimer = 0;
-      // 仅当当前视图会展示 latest 且仍在加载时重绘，避免打断设置页输入
-      if (_dp.loading.latest && _dp.progress && viewDataKeys(_dp.view).indexOf("latest") >= 0) render();
+      // 总览的占位是骨架、不显示批次数 → 别为进度每 400ms 重画整页
+      if (_dp.loading.latest && _dp.view !== "overview" && _dp.progress &&
+          viewDataKeys(_dp.view).indexOf("latest") >= 0) render();
     }, 400);
   }
   function loadingText() {
@@ -1824,12 +3369,24 @@
     return tc("加载中… 已拉取 " + p.done + "/" + p.total + " 批",
       "Loading… " + p.done + "/" + p.total + " batches");
   }
+  // 等这些数据集全部落地再回调。两条出口（都落地 / 60s 兜底）只能走一次，且都要
+  // 把另一条清掉：兜底定时器不清的话，一分钟后又把 cb 跑一遍 —— 那次整页重绘就是
+  // 「刷新完一直没动，过 1 分钟页面自己跳回顶部」的来源（实测：加载完 30s 后滚到底，
+  // 61s 时 scrollTop 2043→0，而此时文档高度没变）。
   function pollSettled(keys, cb) {
+    var done = false;
     var t = setInterval(function () {
       var busy = keys.some(function (k) { return _dp.loading[k]; });
-      if (!busy) { clearInterval(t); cb(); }
+      if (!busy) finish();
     }, 150);
-    setTimeout(function () { clearInterval(t); cb(); }, 60000); // 兜底
+    var bail = setTimeout(finish, 60000);
+    function finish() {
+      if (done) return;
+      done = true;
+      clearInterval(t);
+      clearTimeout(bail);
+      cb();
+    }
   }
   // 源错误 → 具体原因（用户 2026-10-26：不再只显示 Unknown error）
   var ERR_KIND_TEXT = {
@@ -1875,7 +3432,11 @@
   function cardCtx() {
     // queryBoxes 传空：发现页按源查询（单源目标），封面左下角不显示源名徽标
     // （buildSceneCard 仅在多源上下文渲染该徽标）— 用户 2026-10-25
-    return { zoom: 0, queryBoxes: [], localPerformerMaps: localPerfMaps() };
+    var maps = localPerfMaps();
+    // 场景弹窗的头像卡读的是主模块的 _state.localPerformerMaps（只有演员页会填）。
+    // 发现页算好的库内演员映射在这儿交过去，否则点开弹窗时库内演员也只能走源站头像。
+    if (SSD.setLocalPerformerMaps) SSD.setLocalPerformerMaps(maps);
+    return { zoom: 0, queryBoxes: [], localPerformerMaps: maps };
   }
   // decorateCard：预告"X 天后"绿标（替换 buildSceneCard 的黄色彩点）、
   // 热门榜"库内"小角标（§5）、关注未读红框（§3.4）
@@ -1901,9 +3462,11 @@
       // 「在库中」：热门榜保留完整榜单后，已入库的片靠这个徽章标出来
       // （用户 2026-11-06）。与「库内演员」不是一回事 —— 那条指的是这部片里有你
       // 库内的演员，两者可以同时出现，所以插到堆叠容器最上面单独一个。
-      if (opts.owned && item.owned) {
+      if (opts.owned && item.owned && !card.querySelector(".ssd-overlay-owned")) {
         var ownBadge = el("span", "ssd-overlay-owned", tc("在库中", "In library"));
-        ownBadge.title = tc("这部片已在你的本地库中", "This scene is already in your library");
+        ownBadge.title = tc("这部片已在你的本地库中。点开它", "This scene is already in your library. Click to open it");
+        // K7：「在库中」可点，打开库里那条（已知编号的按编号查，再退到番号）
+        if (SSD.ownedLabelClick) SSD.ownedLabelClick(ownBadge, item);
         badgeBox.insertBefore(ownBadge, badgeBox.firstChild);
       }
       if (opts.days) {
@@ -1935,10 +3498,10 @@
         readMark(item.endpoint, sc.id);
         card.classList.remove("ssd-card-new");
         emitUnread();
-        // 关注页整组重渲染：分组头那行「N 部未读」不在卡片里，只能重建；
-        // 钻取页分页显示，整页 render() 会跳滚动位置、几百条时还卡 —— 就地摘
-        // 红框即可（§13.6），计数交给 emitUnread()
-        if (_dp.view === "follow") render();
+        // 点开一条不重建（用户 2026-12-02）：整页 render 会把弹窗箭头/横滑手里
+        // 握着的卡片节点换掉，之后在游离节点上摘红框，屏幕上的那张永远留着。
+        // 计数与「全部已读」按钮由 paintFollowCounts 就地改，顺序由快照冻住。
+        paintFollowCounts();
       });
     }
     return card;
@@ -2003,6 +3566,17 @@
   // {__kind:"performer", endpoint, performer:{stashId,name,image}}。
   // key 前缀 s: / p: 把两类隔开，同一位演员在多个模块出现也只算一次。
   var _selProg = "";
+  // 多选上限（用户 2026-11-29）：一页最多 96 项，再容纳搜索找到的条目，取 192。
+  // 超出时点选/全选整次失败并给一句提示 —— 不做「选一半」，半选状态比失败更难解释。
+  var SEL_MAX = 192;
+  function selToastOverflow(keepN, addN) {
+    var msg = keepN
+      ? tc("已选 " + keepN + " 项，再加 " + addN + " 项会超过上限 " + SEL_MAX + "，请先取消一些",
+           "Selected " + keepN + ", adding " + addN + " would exceed the limit of " + SEL_MAX)
+      : tc("最多选 " + SEL_MAX + " 项，请先取消一些再继续",
+           "At most " + SEL_MAX + " items — deselect some first");
+    try { SSD.toast(msg, { duration: 5000 }); } catch (_) {}
+  }
   function selKey(it) {
     var ep = String((it && it.endpoint) || "").toLowerCase();
     if (it && it.__kind === "performer") {
@@ -2019,6 +3593,7 @@
       delete _dp.sel.keys[k];
       _dp.sel.items = _dp.sel.items.filter(function (x) { return selKey(x) !== k; });
     } else {
+      if (_dp.sel.items.length >= SEL_MAX) { selToastOverflow(0, 1); return; }
       _dp.sel.keys[k] = 1;
       _dp.sel.items.push(it);
     }
@@ -2039,7 +3614,13 @@
     var refs = _dp.refs;
     if (!refs.selCount) return;
     var n = _dp.sel.items.length;
-    var pageN = pageSelItems().length;
+    var pageList = pageSelItems();
+    var pageN = pageList.length;
+    // 已选里有多少在当前列表上（用户 2026-11-29）：搜索能换掉眼前这批卡，
+    // 先选后搜时已于列表外仍算已选，必须让用户看得出来
+    var onList = 0;
+    for (var pi = 0; pi < pageList.length; pi++) if (selHas(pageList[pi])) onList++;
+    var offList = Math.max(0, n - onList);
     var scN = 0, pfN = 0;
     _dp.sel.items.forEach(function (it) { if (selKind(it) === "performer") pfN++; else scN++; });
     if (_dp.sel.busy) {
@@ -2053,7 +3634,9 @@
       var lab = '<span class="ssd-dp-selcount-lb">' + tc("已选", "Selected") + "</span>";
       var mix = scN && pfN
         ? "<i>· " + tc("场景 " + scN + " · 演员 " + pfN, scN + " scenes · " + pfN + " performers") + "</i>"
-        : "<i>· " + tc("本页 " + pageN + " 项", pageN + " on page") + "</i>";
+        : offList
+          ? "<i>· " + tc("其中 " + offList + " 项不在列表里", offList + " not in this list") + "</i>"
+          : "<i>· " + tc("本页 " + pageN + " 项", pageN + " on page") + "</i>";
       refs.selCount.innerHTML = SSD.isZh()
         ? lab + "<b>" + n + "</b>" + mix
         : "<b>" + n + "</b>" + lab + mix;
@@ -2140,8 +3723,13 @@
     var page = pageSelItems();
     if (!page.length) return;
     var allOn = page.every(selHas);
-    // 别的页/别的视图残留的选中项原样保留（正常路径下不存在，防御）
+    // 别的页/别的视图残留的选中项原样保留（搜索后不清空，见 selToggle 的持久 keys）
     var keep = _dp.sel.items.filter(function (it) { return page.indexOf(it) === -1; });
+    // 超出上限整次失败（用户 2026-11-29）：不做部分全选
+    if (!allOn && keep.length + page.length > SEL_MAX) {
+      selToastOverflow(keep.length, page.length);
+      return;
+    }
     _dp.sel.items = keep.slice();
     _dp.sel.keys = {};
     keep.forEach(function (it) { _dp.sel.keys[selKey(it)] = 1; });
@@ -2159,23 +3747,30 @@
   function batchIgnoreSelected() {
     var items = _dp.sel.items.slice();
     if (!items.length || !SSD.dpIgnore) return;
-    var sceneKeys = [], perfKeys = [], dropped = 0, failed = 0, already = 0;
+    var sceneKeys = [], perfKeys = [], dropped = 0, failed = 0, already = 0, firstErr = "", stale = false;
+    // 串行提交（2026-12-01 起忽略也写服务器）：并发会各带旧 rev 互相撞 stale
+    var chain = Promise.resolve();
     items.forEach(function (it) {
-      if (selKind(it) === "performer") {
-        var p = it.performer || {};
-        if (SSD.dpIgnore.isPerformerIgnored(it.endpoint, p.stashId)) { already++; return; }
-        var rp = SSD.dpIgnore.ignorePerformer({
-          endpoint: it.endpoint, stashId: p.stashId, name: p.name, image: p.image,
-          aliases: p.aliases, country: p.country, birthdate: p.birthdate, gender: p.gender,
+      chain = chain.then(function () {
+        if (selKind(it) === "performer") {
+          var p = it.performer || {};
+          if (SSD.dpIgnore.isPerformerIgnored(it.endpoint, p.stashId)) { already++; return; }
+          return SSD.dpIgnore.ignorePerformer({
+            endpoint: it.endpoint, stashId: p.stashId, name: p.name, image: p.image,
+            aliases: p.aliases, country: p.country, birthdate: p.birthdate, gender: p.gender,
+          }).then(function (rp) {
+            if (rp && rp.ok) perfKeys.push(rp.key);
+            else { failed++; if (!firstErr) { firstErr = (rp && rp.error) || ""; stale = !!(rp && rp.stale); } }
+          });
+        }
+        if (SSD.dpIgnore.isSceneIgnored(it.endpoint, it.scene && it.scene.id)) { already++; return; }
+        return SSD.dpIgnore.ignoreScene(it).then(function (r) {
+          if (r && r.ok) { sceneKeys.push(r.key); dropped += r.dropped || 0; }
+          else { failed++; if (!firstErr) { firstErr = (r && r.error) || ""; stale = !!(r && r.stale); } }
         });
-        if (rp && rp.ok) perfKeys.push(rp.key); else failed++;
-        return;
-      }
-      if (SSD.dpIgnore.isSceneIgnored(it.endpoint, it.scene && it.scene.id)) { already++; return; }
-      var r = SSD.dpIgnore.ignoreScene(it);
-      if (r && r.ok) { sceneKeys.push(r.key); dropped += r.dropped || 0; }
-      else failed++;
+      });
     });
+    chain.then(function () {
     exitSel();
     try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
     if (!sceneKeys.length && !perfKeys.length) {
@@ -2183,46 +3778,69 @@
       SSD.toast(already
         ? tc("选中的 " + already + " 项都已在忽略列表里，无需重复忽略",
              "Selected " + already + " items are already ignored")
-        : tc("忽略失败：浏览器存储写不进去（可能已满）",
-             "Ignore failed: browser storage rejected the write"), { duration: 6000 });
+        : SSD.dpIgnore.failText({ error: firstErr, stale: stale }), { duration: 8000 });
       return;
     }
     var parts = [];
     if (sceneKeys.length) parts.push(tc(sceneKeys.length + " 部场景", sceneKeys.length + " scenes"));
     if (perfKeys.length) parts.push(tc(perfKeys.length + " 位演员", perfKeys.length + " performers"));
     var msg = tc("已忽略 ", "Ignored ") + parts.join(tc("、", " / ")) +
-      (failed ? tc(" · " + failed + " 项失败", " · " + failed + " failed") : "");
+      (failed ? tc(" · " + failed + " 项没存上", " · " + failed + " failed to save") : "");
     if (dropped) msg += tc(" · 超出上限，淘汰最旧 " + dropped + " 条",
                            " · cap reached, dropped " + dropped + " oldest");
     SSD.toast(msg, {
       actionText: tc("撤销", "Undo"),
       duration: 6000,
       onAction: function () {
-        sceneKeys.forEach(function (k) { SSD.dpIgnore.remove("scenes", k); });
-        perfKeys.forEach(function (k) { SSD.dpIgnore.remove("performers", k); });
+        var undo = Promise.resolve(), bad = 0;
+        sceneKeys.forEach(function (k) {
+          undo = undo.then(function () { return SSD.dpIgnore.remove("scenes", k).then(function (r) { if (!r.ok) bad++; }); });
+        });
+        perfKeys.forEach(function (k) {
+          undo = undo.then(function () { return SSD.dpIgnore.remove("performers", k).then(function (r) { if (!r.ok) bad++; }); });
+        });
+        undo.then(function () {
+          if (bad) SSD.toast(SSD.dpIgnore.failText({ error: tc(bad + " 条没恢复", bad + " could not be restored") }), { duration: 8000 });
+        });
         try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
       },
+    });
     });
   }
 
   // ── 批量关注（用户 2026-10-29）：只对选中的演员生效 ─────────────────────
+  // 关注要写服务器，改成串行：并发写会让后一条带旧 rev 撞 stale。
   function batchFollowSelected() {
     var items = _dp.sel.items.filter(function (it) { return selKind(it) === "performer"; });
     if (!items.length) return;
-    var n = 0;
-    items.forEach(function (it) {
+    var todo = items.filter(function (it) {
       var p = it.performer || {};
-      if (!p.stashId || followHas(p.stashId)) return;
-      followToggle({
-        stashId: p.stashId, endpoint: it.endpoint || "", name: p.name || "",
-        image: p.image || null, localId: p.localId || null,
-      });
-      n++;
+      return p.stashId && !followHas(p.stashId);
     });
-    exitSel();
-    emitUnread();
-    SSD.toast(n ? tc("已关注 " + n + " 位演员", "Following " + n + " performer(s)")
-                : tc("这些演员都已关注", "Already following"));
+    if (!todo.length) {
+      exitSel();
+      emitUnread();
+      SSD.toast(tc("这些演员都已关注", "Already following"));
+      return;
+    }
+    var n = 0, failed = 0, chain = Promise.resolve();
+    todo.forEach(function (it) {
+      var p = it.performer || {};
+      chain = chain.then(function () {
+        return followToggle({
+          stashId: p.stashId, endpoint: it.endpoint || "", name: p.name || "",
+          image: p.image || null, localId: p.localId || null,
+        }).then(function (on) { if (on) n++; else failed++; });
+      });
+    });
+    chain.then(function () {
+      exitSel();
+      emitUnread();
+      var msg = n ? tc("已关注 " + n + " 位演员", "Following " + n + " performer(s)")
+                  : tc("没有关注成功", "Nothing was followed");
+      if (failed) msg += tc("，" + failed + " 位保存失败", ", " + failed + " failed to save");
+      SSD.toast(msg);
+    });
   }
 
   // ── 批量入库（§9）───────────────────────────────────────────────────────
@@ -2353,6 +3971,15 @@
     img.src = o.image || letterAvatar(o.name);
     img.onerror = function () { this.src = letterAvatar(o.name); };
     ava.appendChild(img);
+    // 头像可能是后补的（共同出演批量补图 / 场景弹窗回填）：把图元和「换图」
+    // 句柄交给调用方，后者顺手把多选快照里的 image 也换掉，避免选中后仍带空图。
+    if (o.onImg) {
+      o.onImg(img, function (url) {
+        if (!url || img.src === url) return;
+        img.src = url;
+        if (c.__ssdItem && c.__ssdItem.performer) c.__ssdItem.performer.image = url;
+      });
+    }
     // 已关注标记改到头像边框左下角（原来挂在卡片右下角，离头像太远、看着像卡片角标）
     if (o.heart) ava.appendChild(el("span", "ssd-mini-heart", I.heartFill));
     c.appendChild(ava);
@@ -2544,6 +4171,23 @@
       tc("所有模块已隐藏，可在设置中重新开启。", "All modules are hidden — re-enable them in Settings.")));
   }
 
+  // 全局排序下拉对总览模块的生效规则（用户 2026-11-15 选 B：按模块决定）：
+  //   最新发布 / 工作室新发布 —— 跟随所选排序
+  //   即将发布 —— 日期方向恒为「档期近的在前」（预告按日期倒序毫无意义），
+  //               标题 / 演员数照选
+  //   热门 —— 不跟随：按日期重排就不再是「全站榜」，榜单序是该模块的语义
+  //   有新发布的演员 / 发现演员 —— 不跟随：演员维度的迷你卡，没有场景字段可排
+  function orderModuleItems(mod, list) {
+    list = list || [];
+    var sort = _dp.sort;
+    if (!sort || sort === "hot") return list;
+    if (mod === "latest" || mod === "studios") return sortItems(list, sort);
+    if (mod === "preview") {
+      return sortItems(list, sort === "date-desc" || sort === "date-asc" ? "date-asc" : sort);
+    }
+    return list;
+  }
+
   function renderModule(id, parent, rows) {
     var d = _dp.d.latest, t = _dp.d.trending, st = _dp.d.studios, tp = _dp.d.trendingPerf;
 
@@ -2552,18 +4196,23 @@
       // 「预告内容不提醒」开启时，只有预告没有正式新作的演员直接剔除（用户 2026-10-27）
       var aw = (d ? (d.actorsWithNew || []) : []).filter(function (g) { return notifyItems(g).length > 0; });
       var awScenes = aw.reduce(function (n, g) { return n + notifyItems(g).length; }, 0);
+      var actorsBlind = dataBlind(d, aw.length);
       var s1 = sec(parent, {
         icon: I.star, title: tc("有新发布的演员", "Performers with releases"), mod: "actors",
         // 副标题长度按窄屏算过（用户 2026-11-08）：口径说明（回看窗口）包进
         // .ssd-dp-sec-x，本模块副标题独占一行、放得下，所以只在 ≤340 藏
-        count: d ? tc(aw.length + " 位演员 · " + awScenes + " 人次",
+        count: (d && !actorsBlind) ? tc(aw.length + " 位演员 · " + awScenes + " 人次",
           aw.length + " performers · " + awScenes + " appearances") +
           ' <span class="ssd-dp-sec-x">· ' + lookbackText(d.recentDays, SSD.isZh()) + "</span>" : "",
         // 查看更多 → 发现演员页「本地有更新」tab（用户 2026-10-25）
         more: function () { dpSetPrefs({ perfSrc: "local" }); switchView("performers"); },
       });
-      if (!d) secBody(s1, _dp.err.latest ? "error" : "loading", _dp.err.latest ? errText(_dp.err.latest) : loadingText(), retryLatest);
+      if (!d) modPlaceholder(s1, "mini", rows.actors, _dp.err.latest, retryLatest);
       else if (!aw.length) {
+        // 回归 F3：这轮没取到就别写「没有可匹配的演员 / 回看期内没有新作品」
+        // 回归 F3：真·拉取失败时给错误框；「这个源没有关联演员」交给下面原有的
+        // noLinked 文案，它比一句报错更准确
+        if (actorsBlind && _dp.err.latest) { secBody(s1, "error", errText(_dp.err.latest), retryLatest); return; }
         // 区分「没有可匹配的演员」与「窗口内确实没有新作品」（用户 2026-10-26）
         var noLinked = !(d.linked || []).length;
         secBody(s1, null).appendChild(stateBox("empty", noLinked
@@ -2595,17 +4244,27 @@
     }
     if (id === "latest") {
       // 模块：最新发布（原生场景卡，按 capPerActor() 截断）
+      // 回归 F3/F5：这轮没取到时，副标题的「0 部未拥有」和正文的「暂无未拥有新场景」
+      // 都会被读成「源上真没有新片」，所以按失败/空洞缓存换成无数字 + 错误框
+      var latestBlind = dataBlind(d, d ? (d.latest || []).length : 0);
       var s2 = sec(parent, {
         icon: I.latest, title: tc("最新发布", "Latest"), mod: "latest",
         // 不再写「每人最多 N 部」（用户 2026-11-08 决定删除）：那是设置页的回显，
         // 塞进副标题只会撑爆窄屏；而且 capByActor 是软上限，单人实际可超过 N
-        count: d ? tc((d.latest || []).length + " 部未拥有", (d.latest || []).length + " unowned") : "",
+        count: (d && !latestBlind) ? tc((d.latest || []).length + " 部未拥有", (d.latest || []).length + " unowned") : "",
         more: function () { switchView("latest"); },
       });
-      if (!d) secBody(s2, _dp.err.latest ? "error" : "loading", _dp.err.latest ? errText(_dp.err.latest) : loadingText(), retryLatest);
+      if (!d) modPlaceholder(s2, "scene", rows.latest, _dp.err.latest, retryLatest);
+      else if (latestBlind && !(d.latest || []).length) {
+        // 失败给错误框 + 重试；「这个源上没有关联演员」不是错误，给说明 + 重试入口
+        // （重试仍可能有用：刚加完编号就点了刷新）
+        if (_dp.err.latest) secBody(s2, "error", errText(_dp.err.latest), retryLatest);
+        else secBody(s2, "error", tc("这个源上还没有关联演员，匹配不出新发布", "No linked performers on this source, so nothing can be matched") +
+          (d.fromCache === "stale" ? tc("（显示的是上次缓存）", " (showing the last cached run)") : ""), retryLatest);
+      }
       else if (!(d.latest || []).length) secBody(s2, null).appendChild(stateBox("empty", tc("暂无未拥有新场景", "No unowned new scenes")));
       else {
-        var g2 = sceneGrid(d.latest.slice(0, prefetchLimit(rows.latest)));
+        var g2 = sceneGrid(orderModuleItems("latest", d.latest).slice(0, prefetchLimit(rows.latest)));
         g2.classList.add("ssd-dp-grid");
         s2.appendChild(g2);
         trimRows(g2, rows.latest);
@@ -2623,7 +4282,7 @@
             ' <span class="ssd-dp-sec-x">· ' + tc("不限库内", "not library-filtered") + "</span>") : "",
         more: function () { switchView("trending"); },
       });
-      if (!t) secBody(s3, _dp.err.trending ? "error" : "loading", _dp.err.trending ? errText(_dp.err.trending) : null, function () { retryDataset("trending"); });
+      if (!t) modPlaceholder(s3, "scene", rows.trending, _dp.err.trending, function () { retryDataset("trending"); });
       else if (!(t.items || []).length) secBody(s3, null).appendChild(stateBox("empty", tc("榜单暂无内容", "Empty list")));
       else {
         var g3 = sceneGrid(t.items.slice(0, prefetchLimit(rows.trending)), { inlib: true, owned: true });
@@ -2634,19 +4293,26 @@
       return;
     }
     if (id === "preview") {
+      var prevBlind = dataBlind(d, d ? (d.preview || []).length : 0);
       var s4 = sec(parent, {
         icon: I.preview, title: tc("即将发布", "Upcoming"), mod: "preview",
         // 发现页不做未来窗口过滤（用户 2026-11-08）：预告模块列全部未来场景，
         // 由卡片「预告」角标标注档期。previewDays 只作用于演员/工作室 tab 的列表，
         // 不要为了「对齐设置」再把这里收窄 —— 那是刻意不做的。
-        count: d ? tc((d.preview || []).length + " 部", (d.preview || []).length + " scenes") : "",
+        count: (d && !prevBlind) ? tc((d.preview || []).length + " 部", (d.preview || []).length + " scenes") : "",
         // 查看更多 → 最新视图「预告」子 tab（预告分页并入最新 — 用户 2026-10-25）
         more: function () { dpSetPrefs({ latestSub: "preview" }); switchView("latest"); },
       });
-      if (!d) secBody(s4, _dp.err.latest ? "error" : "loading", _dp.err.latest ? errText(_dp.err.latest) : loadingText(), retryLatest);
+      if (!d) modPlaceholder(s4, "scene", rows.preview, _dp.err.latest, retryLatest);
+      else if (prevBlind && !(d.preview || []).length) {
+        // 与最新发布同一口径（回归 F3/F5）：拿不到就说拿不到，别写「近期没有待发布」
+        if (_dp.err.latest) secBody(s4, "error", errText(_dp.err.latest), retryLatest);
+        else secBody(s4, "error", tc("这个源上还没有关联演员，匹配不出预告", "No linked performers on this source, so nothing can be matched") +
+          (d.fromCache === "stale" ? tc("（显示的是上次缓存）", " (showing the last cached run)") : ""), retryLatest);
+      }
       else if (!(d.preview || []).length) secBody(s4, null).appendChild(stateBox("empty", tc("近期没有待发布场景", "No upcoming scenes")));
       else {
-        var g4 = sceneGrid(d.preview.slice(0, prefetchLimit(rows.preview)), { days: true });
+        var g4 = sceneGrid(orderModuleItems("preview", d.preview).slice(0, prefetchLimit(rows.preview)), { days: true });
         g4.classList.add("ssd-dp-grid");
         s4.appendChild(g4);
         trimRows(g4, rows.preview);
@@ -2660,7 +4326,7 @@
         count: st ? tc((st.studioCount || 0) + " 个工作室", (st.studioCount || 0) + " studios") : "",
         more: function () { switchView("studios"); },
       });
-      if (!st) secBody(s5, _dp.err.studios ? "error" : "loading", _dp.err.studios ? errText(_dp.err.studios) : null, function () { retryDataset("studios"); });
+      if (!st) modPlaceholder(s5, "scene", rows.studios, _dp.err.studios, function () { retryDataset("studios"); });
       else if (!(st.items || []).length) {
         // 区分「还没有收藏工作室」与「收藏的工作室窗口内无新片」（用户 2026-10-26）
         secBody(s5, null).appendChild(stateBox("empty", !st.studioCount
@@ -2668,7 +4334,7 @@
           : tc("收藏的工作室暂无新作品", "No new releases from favorite studios")));
       }
       else {
-        var g5 = sceneGrid(st.items.slice(0, prefetchLimit(rows.studios)));
+        var g5 = sceneGrid(orderModuleItems("studios", st.items).slice(0, prefetchLimit(rows.studios)));
         g5.classList.add("ssd-dp-grid");
         s5.appendChild(g5);
         trimRows(g5, rows.studios);
@@ -2683,11 +4349,23 @@
         count: tc("不在库", "Not in library"), x: true,
         more: function () { switchView("performers"); },
       });
-      if (!d || !tp) secBody(s6, "loading", null);
+      // 依赖两份数据：缺任何一份都要么转圈要么报错。以前不看 err 一律转圈，
+      // 上一次加载失败就永远转下去、连重试入口都没有（用户 2026-11-12）
+      if (!d || !tp) {
+        var miss = [];
+        if (!d) miss.push("latest");
+        if (!tp) miss.push("trendingPerf");
+        var e6 = null;
+        for (var mi = 0; mi < miss.length; mi++) {
+          if (_dp.err[miss[mi]]) { e6 = _dp.err[miss[mi]]; break; }
+        }
+        modPlaceholder(s6, "mini", rows.performers, e6, function () { retryDatasets(miss); });
+      }
       else {
         var g6 = el("div", "ssd-dp-grid mini");
         // 总览只给每位已关注演员 2 个名额：一行 12 格要覆盖更多人，
         // 否则高产演员的共演者会把整行占满（用户 2026-11-07）
+        var coBind6 = coAvatarBinder(d && d.source);
         buildCoStars({ perSource: 2 }).slice(0, rows.performers * 12).forEach(function (cs) {
           g6.appendChild(miniPerfCard({
             name: cs.meta.name,
@@ -2695,9 +4373,11 @@
             stashId: cs.meta.stashId,
             sub: coSub(cs),
             badge: tc("共同出演", "Co-star"), badgeKind: "co",
+            onImg: function (img, set) { coBind6.reg(cs.meta.stashId, cs, set); },
             onClick: function () { openPerfModal({ src: "co", stashId: cs.meta.stashId, name: cs.meta.name, image: cs.meta.image, scenes: cs.scenes, items: cs.items, coWith: cs.coWith }); },
           }));
         });
+        coBind6.run();
         trendingPerfMinis({ limit: Math.max(0, rows.performers * 12 - g6.children.length) }).forEach(function (pm) { g6.appendChild(pm); });
         if (!g6.children.length) s6.appendChild(stateBox("empty", trendingDegraded(tp)
           ? tc("该源不提供热门演员榜；共同出演暂无可发现演员", "No trending list on this source; no co-starred performers to discover")
@@ -2709,15 +4389,190 @@
   }
 
   function retryLatest() { retryDataset("latest"); }
-  function retryDataset(k) {
-    _dp.err[k] = null;
-    ensureData([k], true);
+  function retryDataset(k) { retryDatasets([k]); }
+  // 一次重试多个数据集（总览"发现演员"同时依赖 latest 与 trendingPerf，
+  // 缺哪个就重试哪个，别只重试一个）
+  function retryDatasets(keys) {
+    keys.forEach(function (k) { _dp.err[k] = null; });
+    // 重试是用户当场点的，必须插到限流队头：整屏扫描会把 3 个槽位占十几秒，
+    // 排在队尾的重试要等半分钟才动，看着就是"点了没反应"。
+    ensureData(keys, true, true);
   }
 
   // 共同出演上限：数据全部来自已在内存的 actorsWithNew（场景缓存），纯本地
   // 派生、零额外请求，只受屏幕与头像图片约束。96 = 筛选栏每页上限 96 一页
   // 装得满（用户 2026-11-07：原来硬编码 12，线上大库明显不够看）。
   var CO_STAR_CAP = 96;
+
+  // ── 共演头像：一条别名查询补齐（2026-12-02）──────────────────────────────
+  // 源站没有「按一批 ID 查演员」的入口：PerformerQueryInput 没有 ids，按 ID 只有
+  // 单条 findPerformer。逐条补 96 位 = 96 个请求、实测 29s，而且连续约 250 条后
+  // 源站会整体拒绝几分钟。GraphQL 允许把同名字段写成别名塞进一条查询：
+  //   query{ p0:findPerformer(id:"…"){id images{url}} … }
+  // 实测 96 位 = 1 条请求、1.7–2.0s、8.7KB；混一个坏 ID 只让那一位变 null。
+  // p0/p1… 只是响应键（GraphQL alias），不是演员别名，换成 a0/f0 也一样。
+  var CO_AVATAR_CHUNK = 96;          // 与 CO_STAR_CAP 同量级：一条查询装得下
+  var CO_AVATAR_CAP = 200;           // 按源累计（换窗口会换一批人），约 25KB
+  var CO_AVATAR_TTL_MS = CACHE_TTL_MS;   // 跟场景缓存同代：场景刷新即一起换
+  var _coAvatar = Object.create(null);      // host → { at, map:{ stashId: url } }
+  var _coAvatarAsked = Object.create(null); // "host|stashId" → 本会话问过（在途也算）
+  var _coAvatarChain = Object.create(null); // host → 串行链尾（同一 host 的补图请求不并发）
+  var _coAvatarLoadP = Object.create(null); // host → 读盘中的 Promise（并发渲染只读一次）
+  var _coAvatarSaveTimer = Object.create(null); // host → 写盘去抖定时器
+
+  function coAvatarKey(host) { return cacheKey(host, "coAvatar"); }
+
+  // 同步取值：渲染首帧先用内存里的；读盘是异步的，读到后经 onFill 回填
+  function coAvatarUrl(host, stashId) {
+    var rec = _coAvatar[host];
+    return (rec && rec.map[stashId]) || "";
+  }
+
+  // 读盘（IDB，键名走同一套 cacheKey；旧 localStorage 版本首次读到自动迁走）。
+  // 过期就当没有：这份是从场景数据派生的，场景那边已经换了一代。
+  // 并发渲染会同时要这份，用一个 per-host Promise 兜住，只读一次。
+  function coAvatarLoad(host) {
+    if (_coAvatar[host]) return Promise.resolve(_coAvatar[host].map);
+    if (_coAvatarLoadP[host]) return _coAvatarLoadP[host];
+    var p = idbJsonGet(coAvatarKey(host), CO_AVATAR_TTL_MS, host, "coAvatar").then(function (e) {
+      if (_coAvatar[host]) return _coAvatar[host].map;   // 期间被别的调用建好了
+      var hit = e && e.map ? e : null;
+      _coAvatar[host] = hit
+        ? { at: hit.fetchedAt || Date.now(), map: hit.map }  // 沿用取数时刻，别让重开页面续 TTL
+        : { at: Date.now(), map: {} };
+      delete _coAvatarLoadP[host];
+      return _coAvatar[host].map;
+    }).catch(function () {
+      delete _coAvatarLoadP[host];
+      _coAvatar[host] = _coAvatar[host] || { at: Date.now(), map: {} };
+      return _coAvatar[host].map;
+    });
+    _coAvatarLoadP[host] = p;
+    return p;
+  }
+
+  // 写盘去抖：一条 96 位的查询只对应一次写；按 host 各自计时，两个源不会互相吞
+  function coAvatarSave(host) {
+    if (_coAvatarSaveTimer[host]) return;
+    _coAvatarSaveTimer[host] = setTimeout(function () {
+      delete _coAvatarSaveTimer[host];
+      var rec = _coAvatar[host];
+      if (!rec) return;
+      var keys = Object.keys(rec.map);
+      if (keys.length > CO_AVATAR_CAP) {
+        // 淘汰最旧：对象键序就是写入序
+        keys.slice(0, keys.length - CO_AVATAR_CAP).forEach(function (k) { delete rec.map[k]; });
+      }
+      idbJsonPut(coAvatarKey(host), host, "coAvatar",
+        { fmt: 1, fetchedAt: rec.at, map: rec.map });
+    }, 400);
+  }
+
+  // 场景缓存换了 → 共演头像跟着换（用户 2026-12-02 定的口径）
+  function coAvatarInvalidate(host) {
+    delete _coAvatar[host];
+    delete _coAvatarLoadP[host];
+    Object.keys(_coAvatarAsked).forEach(function (k) {
+      if (k.indexOf(host + "|") === 0) delete _coAvatarAsked[k];
+    });
+    idbDelete(coAvatarKey(host));
+  }
+
+  function coAvatarQuery(ids) {
+    var parts = [];
+    ids.forEach(function (id, i) {
+      parts.push("p" + i + ':findPerformer(id:"' +
+        String(id).replace(/["\\]/g, "") + '"){id images{url}}');
+    });
+    return "query{" + parts.join(" ") + "}";
+  }
+
+  // 补图请求按 host 串成一条链：页面一次加载会渲染好几遍（缓存先出、数据到
+  // 了再出），后一遍渲染要是看到「本会话问过」就跳过，第一遍那条请求的结果
+  // 只会打到已经被替换掉的旧卡片上——表现就是重进页面共演卡一直字母占位。
+  // 串行链保证每一遍渲染都等前一条请求落地，再从 map 里各自回填自己的卡片。
+  function coAvatarFetchChunks(box, host, rec, list) {
+    if (!list.length) return Promise.resolve(0);
+    var chunk = list.slice(0, CO_AVATAR_CHUNK), rest = list.slice(CO_AVATAR_CHUNK);
+    return SSD.boxRateLimiter.submit(function () {
+      return SSD.callBoxGQL(box.endpoint, box.apiKey, coAvatarQuery(chunk), null, BOX_TIMEOUT);
+    }).then(function (d) {
+      chunk.forEach(function (id, i) {
+        var pf = d && d["p" + i];
+        var url = (pf && pf.images && pf.images[0] && pf.images[0].url) || "";
+        if (!url) return;                    // 源上本就没头像 / 坏 ID：不记负缓存
+        rec.map[id] = url;
+      });
+      coAvatarSave(host);
+      return coAvatarFetchChunks(box, host, rec, rest);
+    }).catch(function (e) {
+      // 整条失败：这一批没补上，把「问过」标记放回去，下次渲染还能再试
+      chunk.forEach(function (id) { delete _coAvatarAsked[host + "|" + id]; });
+      console.warn("[SSD] co-star avatars failed:", (e && e.message) || e);
+      return 0;
+    });
+  }
+
+  // 只补「没图、缓存未命中、本会话没问过」的 ID；返回本屏实际补到的位数
+  function fillCoStarAvatars(box, ids, onFill) {
+    if (!ids || !ids.length || !box || !box.host) return Promise.resolve(0);
+    var host = box.host;
+    var prev = _coAvatarChain[host] || Promise.resolve();
+    var cur = prev.then(function () {
+      return coAvatarLoad(host).then(function () {
+        var rec = _coAvatar[host], want = [];
+        ids.forEach(function (id) {
+          if (!id || rec.map[id]) return;
+          var k = host + "|" + id;
+          if (_coAvatarAsked[k]) return;     // 前面的渲染已经问过
+          _coAvatarAsked[k] = 1;
+          want.push(id);
+        });
+        return want.length ? coAvatarFetchChunks(box, host, rec, want) : 0;
+      }).then(function () {
+        // 不管这条请求是本遍发的还是上一遍发的，都把当前卡片自己的图补上
+        var rec = _coAvatar[host], n = 0;
+        ids.forEach(function (id) {
+          var url = rec && rec.map[id];
+          if (!url) return;
+          n++;
+          if (onFill) onFill(id, url);
+        });
+        return n;
+      });
+    });
+    _coAvatarChain[host] = cur.catch(function () {});
+    return cur;
+  }
+
+  // 把一屏共演卡登记进来，grid 建好后一次性补图（零缺图时立刻结束）。
+  // reg(pid, cs, setSrc)：setSrc 是 miniPerfCard 给的换图句柄。
+  function coAvatarBinder(box) {
+    var off = !box || !box.host ||
+      !!(SSD.isTPDBBox && SSD.isTPDBBox({ endpoint: box.endpoint }));
+    var byId = Object.create(null), order = [];
+    return {
+      reg: function (pid, cs, setSrc) {
+        if (off) return;
+        pid = String(pid || "");
+        if (!pid) return;
+        var e = byId[pid];
+        if (!e) { e = byId[pid] = { cs: cs, sets: [] }; order.push(pid); }
+        else if (cs && !e.cs) e.cs = cs;
+        if (setSrc) e.sets.push(setSrc);
+      },
+      run: function () {
+        if (off || !order.length) return Promise.resolve(0);
+        return fillCoStarAvatars(box, order, function (pid, url) {
+          var e = byId[pid];
+          if (!e) return;
+          // 弹窗打开时用的是 cs.meta.image，跟着换才不会先空一下
+          if (e.cs && e.cs.meta) e.cs.meta.image = url;
+          e.sets.forEach(function (set) { set(url); });
+        });
+      },
+    };
+  }
 
   // 共同出演派生（§3.5 子源 1：actorsWithNew 全量分组提取不在库 co-star）
   // opts.perSource：同一位已关注演员最多贡献几位共演者 —— 总览传 2，避免一个
@@ -2729,6 +4584,7 @@
     var cap = parseInt(opts.cap, 10) || CO_STAR_CAP;
     var d = _dp.d.latest;
     if (!d || !d.linked) return [];
+    var coHost = (d.source && d.source.host) || "";
     var lib = {};
     d.linked.forEach(function (p) { lib[String(p.stashId)] = true; });
     var counts = {}, meta = {}, coWith = {};
@@ -2749,8 +4605,9 @@
           var pf = pp && pp.performer;
           if (!pf || lib[String(pf.id)]) return;
           var pid = String(pf.id);
-          // 头像随场景数据带上（共同出演迷你卡与弹窗即时显示 — 用户 2026-10-25）
-          if (!meta[pid]) meta[pid] = { stashId: pid, name: pf.name || "", image: (pf.images && pf.images[0] && pf.images[0].url) || "" };
+          // 头像随场景数据带上（TPDB REST 的条目仍带；stash-box 自 2026-12-02 起
+          // 批量查询不带演员头像，缺的由共演补图那条别名查询按需填）
+          if (!meta[pid]) meta[pid] = { stashId: pid, name: pf.name || "", image: coAvatarUrl(coHost, pid) || ((pf.images && pf.images[0] && pf.images[0].url) || "") };
           var pairKey = pid + "|" + sceneKey;
           if (!seenPair[pairKey]) {
             seenPair[pairKey] = 1;
@@ -2838,31 +4695,42 @@
       if (!pf) continue;
       if (lib[String(pf.stashId)]) continue;
       if (SSD.dpIgnore && endpoint && SSD.dpIgnore.isPerformerIgnored(endpoint, pf.stashId)) continue;
-      out.push(miniPerfCard({
-        name: pf.name,
-        image: pf.image,
-        stashId: pf.stashId,
-        // 只留作品数：「· 最近有新作」在窄卡里必然被省略号吃掉
-        // （实测 1280 下文字需 125px、可用只有 113px — 用户 2026-10-27）
-        sub: tc((pf.sceneCount || 0) + " 部作品", (pf.sceneCount || 0) + " scenes"),
-        // 角标只留序号：英文 "Trending #12" 有 12 字符，迷你卡只有 168px 宽，
-        // 会被撑到半张卡；中文「热门榜 #12」已经够短，保持（用户 2026-10-28）
-        badge: tc("热门榜 #" + pos, "#" + pos), badgeKind: "hot",
-        badgeTitle: tc("热门榜第 " + pos + " 位", "Trending #" + pos),
-        onClick: function () { openPerfModal({ src: "hot", stashId: pf.stashId, name: pf.name, image: pf.image, sceneCount: pf.sceneCount, rank: pos }); },
-      }));
+      out.push(trendingPerfMini(pf, pos));
     }
     return out;
+  }
+
+  // 每张卡在独立作用域里建回调：直接在 for 里写闭包会共享循环结束后的
+  // pf/pos（表现是点谁都弹同一个演员，还是榜尾那位）
+  function trendingPerfMini(pf, pos) {
+    return miniPerfCard({
+      name: pf.name,
+      image: pf.image,
+      stashId: pf.stashId,
+      // 只留作品数：「· 最近有新作」在窄卡里必然被省略号吃掉
+      // （实测 1280 下文字需 125px、可用只有 113px — 用户 2026-10-27）
+      sub: tc((pf.sceneCount || 0) + " 部作品", (pf.sceneCount || 0) + " scenes"),
+      // 角标只留序号：英文 "Trending #12" 有 12 字符，迷你卡只有 168px 宽，
+      // 会被撑到半张卡；中文「热门榜 #12」已经够短，保持（用户 2026-10-28）
+      badge: tc("热门榜 #" + pos, "#" + pos), badgeKind: "hot",
+      badgeTitle: tc("热门榜第 " + pos + " 位", "Trending #" + pos),
+      onClick: function () { openPerfModal({ src: "hot", stashId: pf.stashId, name: pf.name, image: pf.image, sceneCount: pf.sceneCount, rank: pos }); },
+    });
   }
 
   // ── 钻取视图（§3.3：面包屑 + 分页 + 筛选）───────────────────────────────
   // preview 不再是独立页 tab，并入 latest 视图的「预告」子 tab（用户 2026-10-25）；
   // DRILL.preview 保留为 latest+previewSub 时的配置。
+  // 这里不要放 tc(…) 常量：模块加载时语言可能还没定，会把语言定死（同 META_LABEL 那个坑）。
+  // 视图名的中英对照走 VIEWS 的 zh/en，用到时才 tc。
   var DRILL = {
-    latest: { title: tc("最新发布", "Latest"), key: "latest", items: function (d) { return d.latest || []; }, sort: "date-desc" },
-    preview: { title: tc("预告", "Upcoming"), key: "latest", items: function (d) { return d.preview || []; }, sort: "date-asc", days: true },
-    trending: { title: tc("热门", "Trending"), key: "trending", items: function (t) { return t.items || []; }, sort: "hot", inlib: true, owned: true },
-    studios: { title: tc("工作室新发布", "Studio releases"), key: "studios", items: function (st) { return st.items || []; }, sort: "date-desc" },
+    latest: { key: "latest", items: function (d) { return d.latest || []; }, sort: "date-desc" },
+    preview: { key: "latest", items: function (d) { return d.preview || []; }, sort: "date-asc", days: true },
+    trending: { key: "trending", items: function (t) { return t.items || []; }, sort: "hot", inlib: true, owned: true },
+    // 累计热度（K3）：与热门榜同形 —— 同样是「源给的榜单位次」，卡片同样标
+    // 库内演员 / 在库中，不按日期过滤也不重排
+    popular: { key: "popular", items: function (t) { return t.items || []; }, sort: "hot", inlib: true, owned: true },
+    studios: { key: "studios", items: function (st) { return st.items || []; }, sort: "date-desc" },
   };
   function latestSub() {
     return dpPrefs().latestSub === "preview" ? "preview" : "new";
@@ -2872,9 +4740,52 @@
     // latest 视图内嵌「已发布 | 预告」子 tab
     var sub = view === "latest" ? latestSub() : "";
     if (view === "latest" && sub === "preview") cfg = DRILL.preview;
+    // 热门视图内嵌「近期热门 | 累计热度」子 tab（K3）
+    var tsub = view === "trending" ? trendSub() : "";
+    if (tsub === "popular") cfg = DRILL.popular;
+    var thead = view === "trending" ? trendHead() : null;
     var ds = _dp.d[cfg.key];
+    // 累计热度换了时间范围：手里这份（或这个错误）属于旧范围，作废重取。
+    // 旧请求还在途时 ensureData 会跳过，它回来后的那次重绘再走到这里重取
+    if (tsub === "popular") {
+      var wantTag = popularRange().tag;
+      var oldErr = _dp.err.popular;
+      if ((ds && ds.rangeTag !== wantTag) || (!ds && oldErr && oldErr.rangeTag && oldErr.rangeTag !== wantTag)) {
+        _dp.d.popular = null;
+        _dp.err.popular = null;
+        ds = null;
+        ensureData(["popular"]);
+      }
+    }
+    // 加载中 / 出错时也先画子 tab 行：否则用户既切不回「近期热门」，也换不了范围
+    function headNode() {
+      if (!thead) return null;
+      var h = el("div", "ssd-dp-headrow");
+      thead.forEach(function (n) { h.appendChild(n); });
+      return h;
+    }
     if (!ds) {
-      if (_dp.err[cfg.key]) { c.appendChild(stateBox("error", errText(_dp.err[cfg.key]), function () { retryDataset(cfg.key); })); return; }
+      if (_dp.err[cfg.key]) {
+        // 老版 stash-box 没有 POPULARITY：重试没用，按钮改成切回「近期热门」
+        var err0 = _dp.err[cfg.key];
+        if (tsub === "popular" && SSD.isNoPopularityError && SSD.isNoPopularityError(err0)) {
+          var h0 = headNode();
+          if (h0) c.appendChild(h0);
+          var npBox = stateBox("error", tc("这个源的 stash-box 版本较旧，没有热度数据。「近期热门」仍可用。",
+            "This source runs an older stash-box without popularity data. Trending still works."), function () {
+            setTrendSub("trending");
+            render();
+          });
+          var npBtn = npBox.querySelector(".ssd-dp-retry");
+          if (npBtn) npBtn.textContent = tc("看近期热门", "Show Trending");
+          c.appendChild(npBox);
+          return;
+        }
+        if (thead) { var h1 = headNode(); if (h1) c.appendChild(h1); }
+        c.appendChild(stateBox("error", errText(err0), function () { retryDataset(cfg.key); }));
+        return;
+      }
+      if (thead) { var h2 = headNode(); if (h2) c.appendChild(h2); }
       c.appendChild(stateBox("loading", loadingText()));
       return;
     }
@@ -2882,13 +4793,22 @@
     // 底部翻页」各占一行，iPad 上白扔约 58px。窄了就由 flex-wrap 把右侧翻页
     // 掉到第二行 —— 正是「不够才换行」。
     var prefs = dpPrefs();
-    var sort = _dp.sort || cfg.sort;
+    // 累计热度锁定「原榜顺序」：榜单位次就是语义（syncPopSort 会分别记住/还原）
+    var sort = effectiveSort();
     var perPage = toNum(prefs.perPage, 24);
     var all = sortItems(filterItems(cfg.items(ds)), sort);
-    var totalPages = Math.max(1, Math.ceil(all.length / perPage));
+    // 搜索时不分页（用户 2026-11-29）：命中散落在各页，翻页只会让人以为
+    // 「只有这一屏」；一次铺完，上限与多选一致，超出时在末尾说明。
+    var searching = !!_dp.search.trim();
+    var searchCapped = 0;
+    if (searching && all.length > SEL_MAX) {
+      searchCapped = all.length;
+      all = all.slice(0, SEL_MAX);
+    }
+    var totalPages = searching ? 1 : Math.max(1, Math.ceil(all.length / perPage));
     if (_dp.page > totalPages) _dp.page = 1;
-    var start = (_dp.page - 1) * perPage;
-    var pageItems = all.slice(start, start + perPage);
+    var start = searching ? 0 : (_dp.page - 1) * perPage;
+    var pageItems = searching ? all : all.slice(start, start + perPage);
 
     var headrow = el("div", "ssd-dp-headrow");
     // 子 tab：已发布 | 预告（预告分页并入最新 — 用户 2026-10-25）
@@ -2908,6 +4828,7 @@
       });
       headrow.appendChild(subRow);
     }
+    if (thead) thead.forEach(function (n) { headrow.appendChild(n); });
     var topPager = pagerBar(view, all.length, totalPages, perPage, { top: true, trim: ds.cacheTrim });
     if (topPager) headrow.appendChild(topPager);
     if (headrow.firstChild) c.appendChild(headrow);
@@ -2938,11 +4859,33 @@
         goStash.addEventListener("click", function () { window.location.hash = "#/studios"; });
         noFav.appendChild(goStash);
         c.appendChild(noFav);
+      } else if (ds.noPopularity) {
+        // 这个源没有热度数据（TPDB）：说清楚并给出换源入口，别显示成「暂无内容」
+        c.appendChild(stateBox("empty",
+          tc("这个源没有热度数据。在筛选行把数据源换成 StashDB 等 stash-box 即可。",
+             "This source has no popularity data. Switch the source in the toolbar to a stash-box such as StashDB.")));
+      } else if (ds.hiddenByGender) {
+        // 全被性别偏好剪掉：和「源里本来就没有」区分开（用户 2026-11-28）
+        c.appendChild(stateBox("empty",
+          tc("已按性别偏好隐藏全部 " + ds.hiddenByGender + " 部场景。可在「设置 › 性别偏好」里放宽。",
+             "All " + ds.hiddenByGender + " scenes are hidden by your gender preference. Widen it in Settings › Gender preference.")));
       } else {
-        c.appendChild(stateBox("empty", _dp.search ? tc("没有匹配的场景", "No matching scenes") : tc("暂无内容", "Nothing here yet")));
+        c.appendChild(stateBox("empty", (_dp.search || tagFiltering()) ? tc("没有匹配的场景", "No matching scenes") : tc("暂无内容", "Nothing here yet")));
       }
     } else {
+      // 只剩一部分：说明「变稀」是过滤造成的（用户 2026-11-28 要求加这条）
+      if (ds.hiddenByGender) {
+        c.appendChild(el("div", "ssd-dp-genderhint",
+          tc("已按性别偏好隐藏 " + ds.hiddenByGender + " 部",
+             ds.hiddenByGender + " hidden by gender preference")));
+      }
       c.appendChild(sceneGrid(pageItems, { days: cfg.days, allowList: true, inlib: cfg.inlib, owned: cfg.owned }));
+      // 命中超过上限：说清「不是只有这些」，让用户细化关键词（用户 2026-11-29）
+      if (searchCapped) {
+        c.appendChild(el("div", "ssd-dp-genderhint",
+          tc("命中 " + searchCapped + " 部，此处只列前 " + SEL_MAX + " 部，请细化关键词",
+             searchCapped + " matches — showing the first " + SEL_MAX + "; narrow the keyword")));
+      }
     }
     var bottomPager = pagerBar(view, all.length, totalPages, perPage, { plain: true });
     if (bottomPager) c.appendChild(bottomPager);
@@ -2955,7 +4898,7 @@
     var prev = el("button", "ssd-dp-pg", "‹");
     prev.type = "button";
     prev.disabled = _dp.page <= 1;
-    prev.addEventListener("click", function () { _dp.page--; render(); });
+    prev.addEventListener("click", function () { _dp.page--; render({ top: true }); });
     pg.appendChild(prev);
     var s = Math.max(1, _dp.page - 2), e = Math.min(totalPages, s + 4);
     if (e - s < 4) s = Math.max(1, e - 4);
@@ -2963,14 +4906,14 @@
       (function (pn) {
         var b = el("button", "ssd-dp-pg" + (pn === _dp.page ? " on" : ""), String(pn));
         b.type = "button";
-        b.addEventListener("click", function () { _dp.page = pn; render(); });
+        b.addEventListener("click", function () { _dp.page = pn; render({ top: true }); });
         pg.appendChild(b);
       })(p);
     }
     var next = el("button", "ssd-dp-pg", "›");
     next.type = "button";
     next.disabled = _dp.page >= totalPages;
-    next.addEventListener("click", function () { _dp.page++; render(); });
+    next.addEventListener("click", function () { _dp.page++; render({ top: true }); });
     pg.appendChild(next);
     return pg;
   }
@@ -3053,8 +4996,10 @@
     var grid = el("div", "ssd-dp-grid mini");
     var emptyMsg = tc("暂无可发现的演员", "No performers to discover");
     // 本地有更新 / 共同出演跟筛选栏「每页」分页（用户 2026-11-07）；
-    // 热门榜是固定 24 条整榜（名次有意义），不分页
-    var paged = src !== "hot";
+    // 热门榜是固定 24 条整榜（名次有意义），不分页。
+    // 搜索时同样不分页（用户 2026-11-29）：命中可能落在别的页，翻页看不到；
+    // 一次铺完但不超过多选上限。
+    var paged = src !== "hot" && !q;
     var perPage = toNum(prefs.perPage, 24);
     var all = [];
     if (src === "local") {
@@ -3065,6 +5010,8 @@
     } else if (src === "co") {
       all = buildCoStars({ q: q });
     }
+    var perfCapped = 0;
+    if (q && all.length > SEL_MAX) { perfCapped = all.length; all = all.slice(0, SEL_MAX); }
     var totalPages = Math.max(1, Math.ceil(all.length / perPage));
     if (paged && _dp.page > totalPages) _dp.page = 1;
     var start = paged ? (_dp.page - 1) * perPage : 0;
@@ -3092,6 +5039,7 @@
         }));
       });
     } else if (src === "co") {
+      var coBind = coAvatarBinder(d && d.source);
       shown.forEach(function (cs) {
         grid.appendChild(miniPerfCard({
           name: cs.meta.name,
@@ -3099,9 +5047,12 @@
           stashId: cs.meta.stashId,
           sub: coSub(cs),
           badge: tc("共同出演", "Co-star"), badgeKind: "co",
+          onImg: function (img, set) { coBind.reg(cs.meta.stashId, cs, set); },
           onClick: function () { openPerfModal({ src: "co", stashId: cs.meta.stashId, name: cs.meta.name, image: cs.meta.image, scenes: cs.scenes, items: cs.items, coWith: cs.coWith }); },
         }));
       });
+      // 一页的共演卡一起补：96 位以内就是一条请求，翻页/重进都先吃缓存
+      coBind.run();
     } else {
       trendingPerfMinis().forEach(function (pm) { grid.appendChild(pm); });
       if (!grid.children.length && trendingDegraded(_dp.d.trendingPerf)) {
@@ -3110,6 +5061,11 @@
     }
     if (!grid.children.length) { c.appendChild(stateBox("empty", emptyMsg)); return; }
     c.appendChild(grid);
+    if (perfCapped) {
+      c.appendChild(el("div", "ssd-dp-genderhint",
+        tc("命中 " + perfCapped + " 位，此处只列前 " + SEL_MAX + " 位，请细化关键词",
+           perfCapped + " matches — showing the first " + SEL_MAX + "; narrow the keyword")));
+    }
     // 底部翻页：只有按钮、不重复计数（pagerBar 的计数文案是「部」，对演员是错的）
     var pb = paged && all.length ? pagerBar("performers", all.length, totalPages, perPage, { plain: true }) : null;
     if (pb) c.appendChild(pb);
@@ -3135,30 +5091,70 @@
   function perfIgnoreButton(endpoint, p, after) {
     return SSD.banButton({
       label: tc("忽略", "Ignore"),
-      title: tc("忽略这位演员（设置 → 已忽略管理 可恢复）",
-                "Ignore this performer (restore under Settings → Ignored)"),
+      title: tc("忽略这位演员（可在忽略记录里恢复）",
+                "Ignore this performer (restore from the ignore records)"),
       aria: tc("忽略这位演员", "Ignore this performer"),
       onConfirm: function () {
-      var r = SSD.dpIgnore.ignorePerformer({
+      SSD.dpIgnore.ignorePerformer({
         endpoint: endpoint, stashId: p.stashId, name: p.name, image: p.image, aliases: p.aliases,
         country: p.country, birthdate: p.birthdate, gender: p.gender,
-      });
+      }).then(function (r) {
       if (!r.ok) {
-        SSD.toast(tc("忽略失败：浏览器存储写不进去", "Ignore failed: storage rejected the write"),
-          { duration: 6000 });
+        SSD.toast(SSD.dpIgnore.failText(r), { duration: 8000 });
         return;
       }
       try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
       SSD.toast(tc("已忽略「" + (p.name || "") + "」", "Ignored: " + (p.name || "")), {
         actionText: tc("撤销", "Undo"),
         onAction: function () {
-          SSD.dpIgnore.remove("performers", r.key);
+          SSD.dpIgnore.remove("performers", r.key).then(function (u) {
+            if (!u.ok) SSD.toast(SSD.dpIgnore.failText(u), { duration: 8000 });
+          });
           try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
         },
       });
       if (typeof after === "function") after();
+      });
       },
     });
+  }
+
+  // 热门榜弹窗的「他最近的场景」：源上每次都能查，但同一演员的近期场景
+  // 10 分钟内不会变。与 boxPerfDetail 同款（TTL + 在途合并 + 条目上限）——
+  // 重开同一张卡、或入库后再打开，直接出图不再转圈。
+  var HOT_SCENE_TTL_MS = 10 * 60 * 1000;
+  var HOT_SCENE_MAX = 48;                    // 一屏 24 张，留两轮余量
+  var _hotScenes = Object.create(null);      // "endpoint|stashId" → {at, scenes}
+  var _hotScenesInflight = Object.create(null);
+
+  function hotScenesTrim() {
+    var keys = Object.keys(_hotScenes);
+    if (keys.length <= HOT_SCENE_MAX) return;
+    keys.sort(function (a, b) { return (_hotScenes[a].at || 0) - (_hotScenes[b].at || 0); });
+    keys.slice(0, keys.length - HOT_SCENE_MAX).forEach(function (k) { delete _hotScenes[k]; });
+  }
+
+  // 失败不写缓存（调用方显示「场景加载失败」，下次重开还能重试）
+  function hotPerfScenes(box, stashId, perPage) {
+    var key = String(box.endpoint || "") + "|" + String(stashId || "");
+    var hit = _hotScenes[key];
+    if (hit && Date.now() - hit.at < HOT_SCENE_TTL_MS) return Promise.resolve(hit.scenes);
+    if (_hotScenesInflight[key]) return _hotScenesInflight[key];
+    var input = { performers: { value: [stashId], modifier: "INCLUDES" }, sort: "DATE", direction: "DESC", per_page: perPage };
+    var p = SSD.callBoxSceneList(box, input, BOX_TIMEOUT).then(function (qs) {
+      var scenes = (qs && qs.scenes) || [];
+      _hotScenes[key] = { at: Date.now(), scenes: scenes };   // 空结果也存：省掉重复查空
+      hotScenesTrim();
+      return scenes;
+    });
+    _hotScenesInflight[key] = p.then(function (scenes) {
+      delete _hotScenesInflight[key];
+      return scenes;
+    }, function (e) {
+      delete _hotScenesInflight[key];
+      throw e;
+    });
+    return _hotScenesInflight[key];
   }
 
   function openPerfModal(p) {
@@ -3171,8 +5167,12 @@
     var overlay = el("div", "ssd-dp-modal-overlay");
     SSD.bindOverlayClose(overlay, closePerfModal);
     var m = el("div", "ssd-dp-modal");
-    var close = el("button", "ssd-dp-modal-close", "&times;");
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-modal", "true");
+    m.setAttribute("aria-label", tc("演员详情", "Performer details"));
+    var close = el("button", "ssd-dp-modal-close", MODAL_X);
     close.type = "button";
+    close.setAttribute("aria-label", tc("关闭", "Close"));
     close.addEventListener("click", closePerfModal);
     m.appendChild(close);
     // 内容装进内层滚动容器：close 悬浮在 modal 右上角不随内容滚动
@@ -3277,11 +5277,9 @@
       SSD.layoutCardGrid();
     } else {
       scBody.appendChild(stateBox("loading"));
-      var input = { performers: { value: [p.stashId], modifier: "INCLUDES" }, sort: "DATE", direction: "DESC", per_page: 6 };
-      SSD.callBoxSceneList({ endpoint: endpoint, api_key: apiKey }, input, BOX_TIMEOUT).then(function (qs) {
+      hotPerfScenes({ endpoint: endpoint, api_key: apiKey }, p.stashId, 6).then(function (scenes) {
         if (!_dpModal) return;
         scBody.innerHTML = "";
-        var scenes = (qs && qs.scenes) || [];
         if (!scenes.length) { scBody.appendChild(stateBox("empty", tc("暂无场景", "No scenes"))); return; }
         var box2 = { name: d.source.name, endpoint: endpoint, apiKey: apiKey };
         scBody.appendChild(sceneGrid(scenes.map(function (s2) { return shapeBoxItem(box2, s2); }), { allowList: true }));
@@ -3516,10 +5514,15 @@
       heartHTML(followHas(pf.stashId)));
     heartBtn.type = "button";
     heartBtn.addEventListener("click", function () {
-      var on = followToggle({ stashId: pf.stashId, endpoint: endpoint, name: pf.name, image: pf.image, localId: pf.localId });
-      heartBtn.className = "ssd-dp-btn" + (on ? " loved" : "");
-      heartBtn.innerHTML = heartHTML(on);
-      emitUnread();
+      if (heartBtn.disabled) return;
+      heartBtn.disabled = true;
+      followToggle({ stashId: pf.stashId, endpoint: endpoint, name: pf.name, image: pf.image, localId: pf.localId })
+        .then(function (on) {
+          heartBtn.disabled = false;
+          heartBtn.className = "ssd-dp-btn" + (on ? " loved" : "");
+          heartBtn.innerHTML = heartHTML(on);
+          emitUnread();
+        });
     });
     acts.appendChild(heartBtn);
     var tabBtn = el("button", "ssd-dp-btn", tc("发现 Tab", "Discover tab"));
@@ -3548,13 +5551,15 @@
       var igRestore = el("button", "ssd-dp-btn primary", tc("恢复显示", "Restore"));
       igRestore.type = "button";
       igRestore.addEventListener("click", function () {
-        var rr = SSD.dpIgnore.remove("performers", SSD.dpIgnore.key(endpoint, pf.stashId));
-        if (!rr.ok) {
-          SSD.toast(tc("恢复失败：浏览器存储写不进去", "Restore failed: storage rejected the write"),
-            { duration: 6000 });
-          return;
-        }
-        try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
+        igRestore.disabled = true;
+        SSD.dpIgnore.remove("performers", SSD.dpIgnore.key(endpoint, pf.stashId)).then(function (rr) {
+          igRestore.disabled = false;
+          if (!rr.ok) {
+            SSD.toast(SSD.dpIgnore.failText(rr), { duration: 8000 });
+            return;
+          }
+          try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
+        });
       });
       igbox.appendChild(igRestore);
       c.appendChild(igbox);
@@ -3610,8 +5615,8 @@
     var info = el("div", "ssd-dp-pfinfo");
     info.appendChild(el("div", "ssd-dp-pfname", studio.name || ""));
     var meta = el("div", "ssd-dp-pfmeta");
-    meta.textContent = tc(g.items.length + " 部新作品 · 最新 " + (g.newest || "—") + " · 已收藏",
-      g.items.length + " new · newest " + (g.newest || "—") + " · favorited");
+    meta.textContent = tc(g.items.length + " 部新作品 · 最新 " + (g.newest || "—"),
+      g.items.length + " new · newest " + (g.newest || "—"));
     info.appendChild(meta);
     head.appendChild(info);
     // 右上角返回（用户 2026-10-27）：进到工作室详情后比「去 stash-box」更常用的是
@@ -3756,6 +5761,29 @@
       }
     }
 
+    // 标签筛选（与搜索叠加）：先把「搜索之后、标签之前」的组内场景记进 tagBase
+    // 供面板计数，再收掉组内一部都不满足的演员。演员名命中搜索时整组都算
+    if (TF) {
+      var followSearchItems = function (f) {
+        var g = byStash[String(f.stashId)];
+        if (!g) return [];
+        if (!q || String(f.name || "").toLowerCase().indexOf(q) !== -1) return g.items;
+        return g.items.filter(function (it) { return itemHaystack(it).indexOf(q) !== -1; });
+      };
+      fl.forEach(function (f) {
+        followSearchItems(f).forEach(function (it) { _dp.tagBase.push(it); });
+      });
+      if (tagFiltering()) {
+        fl = fl.filter(function (f) {
+          return followSearchItems(f).some(function (it) { return TF.matches(it.scene, _dp.tags); });
+        });
+        if (!fl.length) {
+          c.appendChild(stateBox("empty", tc("没有符合标签筛选的新作品", "No new scenes match the tag filter")));
+          return;
+        }
+      }
+    }
+
     // 默认排序（用户 2026-10-27）：有新作品未读 → 有新作品已读 → 无新作品，
     // 同层内按名称（日文片假名/汉字混排用 ja + numeric 更稳）。
     function groupTier(g) {
@@ -3766,10 +5794,25 @@
       }
       return 1;
     }
-    fl = fl.slice().sort(function (a, b) {
+    function cmpGroups(a, b) {
       var ta = groupTier(byStash[String(a.stashId)]), tb = groupTier(byStash[String(b.stashId)]);
       if (ta !== tb) return ta - tb;
       return String(a.name || "").localeCompare(String(b.name || ""), "ja", { numeric: true });
+    }
+    // 顺序只在上面的显式动作后重算一次，存成 stashId 快照（用户 2026-12-02）。
+    // 之后再怎么读，都不重新分档 —— 否则刚读完的那位立刻沉底，正在看的分组被
+    // 换出视窗。快照里没有的（页内新关注）排在末尾、同档按名称。
+    if (!_dp.followSeq) {
+      _dp.followSeq = fl.slice().sort(cmpGroups).map(function (f) { return String(f.stashId); });
+    }
+    var _frank = {};
+    _dp.followSeq.forEach(function (id, i) { _frank[id] = i; });
+    fl = fl.slice().sort(function (a, b) {
+      var ra = _frank[String(a.stashId)], rb = _frank[String(b.stashId)];
+      if (ra == null && rb == null) return cmpGroups(a, b);
+      if (ra == null) return 1;
+      if (rb == null) return -1;
+      return ra - rb;
     });
 
     // 顶部：全部已读（§3.4）
@@ -3787,17 +5830,20 @@
       tc(fl.length + " 位关注 · " + unreadTotal + " 部未读", fl.length + " followed · " + unreadTotal + " unread")));
     // 按钮组靠右（用户 2026-10-27）：导入按钮常驻最右，「全部已读」出现时贴其左侧，
     // 不再出现"三个子元素被 space-between 顶到居中"的跳位。
+    // 「全部已读」现在常驻 DOM、只切 display（用户 2026-12-02）：点卡不再重渲染，
+    // 显隐得由 paintFollowCounts 就地改，常驻节点才有东西可改。
     var barActs = el("div", "ssd-dp-followbar-acts");
-    if (unreadTotal > 0) {
-      var allBtn = el("button", "ssd-dp-btn primary", I.check + "<span>" + tc("全部已读", "Mark all read") + "</span>");
-      allBtn.type = "button";
-      allBtn.addEventListener("click", function () {
-        readMarkAll(allPairs);
-        emitUnread();
-        render();
-      });
-      barActs.appendChild(allBtn);
-    }
+    var allBtn = el("button", "ssd-dp-btn primary", I.check + "<span>" + tc("全部已读", "Mark all read") + "</span>");
+    allBtn.type = "button";
+    allBtn.style.display = unreadTotal > 0 ? "" : "none";
+    allBtn.addEventListener("click", function () {
+      readMarkAll(allPairs);
+      emitUnread();
+      // 显式动作 = 立即重排（用户 2026-12-02）：清快照，让分组按新的读状态归位
+      _dp.followSeq = null;
+      render();
+    });
+    barActs.appendChild(allBtn);
     barActs.appendChild(makeImportButton(true)); // §6.2 增量导入（已关注的自动跳过）
     bar.appendChild(barActs);
     c.appendChild(bar);
@@ -3870,9 +5916,13 @@
       unfBtn.setAttribute("aria-label", unfBtn.title);
       unfBtn.addEventListener("click", function (e) {
         e.stopPropagation();
-        followToggle(f);
-        emitUnread();
-        render();
+        if (unfBtn.disabled) return;
+        unfBtn.disabled = true;
+        followToggle(f).then(function () {
+          unfBtn.disabled = false;
+          emitUnread();
+          render();
+        });
       });
       rightBox.appendChild(unfBtn);
       head.appendChild(rightBox);
@@ -3888,11 +5938,16 @@
       if (g && expanded) {
         var body = el("div", "ssd-dp-fgrp-body");
         // 搜索时组内也过滤；截断按过滤后的长度算（先 filter 再 slice）。
+        // 标签筛选同一口径：filterItems 里一并算，没搜索词时也要走
         // 关注页是多组纵向堆叠，组内再嵌一整套翻页会出现多套分页条、且共用
         // _dp.page 会互相串号 → 只显示前「每页」条，要看全部走分组头「详情」
-        var list = q ? filterItems(g.items) : g.items;
+        var list = filterItems(g.items);
         var lim = toNum(dpPrefs().perPage, 24);
-        body.appendChild(sceneGrid(list.slice(0, lim), { unread: true, allowList: true }));
+        if (!list.length) {
+          body.appendChild(el("div", "ssd-dp-mini-sub", tc("这个分组里的新作品都不符合标签筛选", "No new scenes in this group match the tag filter")));
+        } else {
+          body.appendChild(sceneGrid(list.slice(0, lim), { unread: true, allowList: true }));
+        }
         grp.appendChild(body);
       }
       c.appendChild(grp);
@@ -4018,14 +6073,15 @@
   }
 
   function restoreIgn(kind, key) {
-    var r = SSD.dpIgnore.remove(kind, key);
-    if (!r.ok) {
-      SSD.toast(tc("恢复失败：浏览器存储写不进去", "Restore failed: storage rejected the write"), { duration: 6000 });
-      return false;
-    }
-    try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
-    render();
-    return true;
+    return SSD.dpIgnore.remove(kind, key).then(function (r) {
+      if (!r.ok) {
+        SSD.toast(SSD.dpIgnore.failText(r), { duration: 8000 });
+        return false;
+      }
+      try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
+      render();
+      return true;
+    });
   }
 
   // 卡片点开：快照详情（不请求 box —— 已下架的片反查必然失败）
@@ -4040,8 +6096,12 @@
     }
     SSD.bindOverlayClose(overlay, shutdown);
     var m = el("div", "ssd-dp-modal ssd-dp-igmodal");
-    var close = el("button", "ssd-dp-modal-close", "&times;");
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-modal", "true");
+    m.setAttribute("aria-label", tc("忽略记录详情", "Ignored record details"));
+    var close = el("button", "ssd-dp-modal-close", MODAL_X);
     close.type = "button";
+    close.setAttribute("aria-label", tc("关闭", "Close"));
     close.addEventListener("click", shutdown);
     m.appendChild(close);
     var body = el("div", "ssd-dp-modal-body");
@@ -4121,7 +6181,11 @@
     var ok = el("button", "ssd-dp-btn primary", tc("恢复显示", "Restore"));
     ok.type = "button";
     ok.addEventListener("click", function () {
-      if (restoreIgn(kind, row.key)) shutdown();
+      ok.disabled = true;
+      restoreIgn(kind, row.key).then(function (done) {
+        ok.disabled = false;
+        if (done) shutdown();
+      });
     });
     acts.appendChild(ok);
     var no = el("button", "ssd-dp-btn ghost", tc("关闭", "Close"));
@@ -4150,6 +6214,9 @@
     }
     SSD.bindOverlayClose(overlay, shutdown);
     var m = el("div", "ssd-dp-modal ssd-dp-igmodal");
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-modal", "true");
+    m.setAttribute("aria-label", tc("恢复全部", "Restore all"));
     var body = el("div", "ssd-dp-modal-body");
     body.appendChild(el("div", "ssd-dp-igmodaltitle", tc("恢复全部", "Restore all")));
     body.appendChild(el("div", "ssd-dp-igmodalmeta",
@@ -4159,15 +6226,17 @@
     var yes = el("button", "ssd-dp-btn primary", tc("恢复 " + n + (isScene ? " 部" : " 位"), "Restore " + n));
     yes.type = "button";
     yes.addEventListener("click", function () {
-      var r = SSD.dpIgnore.restoreAll(kind);
-      shutdown();
-      if (!r.ok) {
-        SSD.toast(tc("恢复失败：浏览器存储写不进去", "Restore failed: storage rejected the write"), { duration: 6000 });
-        return;
-      }
-      try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
-      _dp.page = 1;
-      render();
+      yes.disabled = true;
+      SSD.dpIgnore.restoreAll(kind).then(function (r) {
+        shutdown();
+        if (!r.ok) {
+          SSD.toast(SSD.dpIgnore.failText(r), { duration: 8000 });
+          return;
+        }
+        try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
+        _dp.page = 1;
+        render();
+      });
     });
     acts.appendChild(yes);
     var no = el("button", "ssd-dp-btn ghost", tc("取消", "Cancel"));
@@ -4214,6 +6283,7 @@
         var res;
         try { res = SSD.dpIgnore.importJSON(String(rd.result || "")); }
         catch (e) { res = { ok: false, error: (e && e.message) || String(e), added: 0, skipped: 0 }; }
+        Promise.resolve(res).then(function (res) {
         if (!res.ok) {
           SSD.toast(tc("导入失败：", "Import failed: ") + (res.error || ""), { duration: 6000 });
           return;
@@ -4235,6 +6305,7 @@
         SSD.toast(tc("导入 " + res.added + " 条 · 已有 " + res.skipped + " 条",
                      res.added + " imported · " + res.skipped + " already present") + note,
           { duration: note ? 8000 : 5000 });
+        });
       };
       rd.onerror = function () { SSD.toast(tc("读取文件失败", "Could not read the file")); };
       rd.readAsText(f);
@@ -4530,8 +6601,9 @@
     SSD.bindOverlayClose(overlay, close);
 
     var m = el("div", "ssd-dp-modal ssd-dp-fields-modal");
-    var closeBtn = el("button", "ssd-dp-modal-close", "&times;");
+    var closeBtn = el("button", "ssd-dp-modal-close", MODAL_X);
     closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", tc("关闭", "Close"));
     closeBtn.addEventListener("click", close);
     m.appendChild(closeBtn);
     var body = el("div", "ssd-dp-modal-body");
@@ -4541,6 +6613,10 @@
     body.appendChild(el("h3", "ssd-dp-set-h", isScene
       ? tc("场景入库字段", "Scene import fields")
       : tc("演员入库字段", "Performer import fields")));
+    // 副标题（2026-11-28 重排版）：先一句话说清这张表是干嘛的，下面再分三块
+    body.appendChild(el("div", "ssd-dp-fields-sub", tc(
+      "勾选要写进库里的字段。灰色的是必填项，入库时总会带上。",
+      "Tick the fields to write. Greyed ones are required and always included.")));
 
     var warn = el("div", "ssd-dp-setwarn");
     warn.style.display = "none";
@@ -4556,26 +6632,58 @@
       }
     }
 
-    // 必要字段：置顶、勾着、不可取消（§C6）
+    // 置顶组（§C6）：源编号（演员还有名字）永远必需；场景的番号只在
+    // codeDedupe 打开时必需 —— 判重按它比对。关着时它就是个普通字段，
+    // 勾选状态与其余字段一样存在 bag 里。
+    var codeNeeded = isScene && codeDedupeOn();
+    var reqWrap = el("div", "ssd-dp-fieldgroup");
+    reqWrap.appendChild(el("div", "ssd-dp-fieldgroup-h", tc("必填", "Required")));
     var req = el("div", "ssd-dp-fields ssd-dp-fields-req");
-    (isScene
-      ? [tc("番号", "Code"), tc("源编号", "Source ID")]
-      : [tc("名字", "Name"), tc("源编号", "Source ID")]
-    ).forEach(function (name) {
-      var row = el("label", "ssd-dp-field is-req");
+    function reqRow(name, locked) {
+      var row = el("label", "ssd-dp-field" + (locked ? " is-req" : ""));
       var cb = document.createElement("input");
       cb.type = "checkbox";
-      cb.checked = true;
-      cb.disabled = true;
-      row.appendChild(cb);
+      cb.checked = locked ? true : bag.code !== false;
+      if (locked) {
+        // 同入库预览：不用 disabled（会被画成灰框、丢掉主题勾色），改成挡交互；
+        // 而且原生勾选框在 hover/按下时会被 Chrome 自己刷亮一层，CSS 压不住，
+        // 所以锁定这一格走自绘外壳 .ssd-cbx（用户 2026-11-30）
+        cb.setAttribute("aria-disabled", "true");
+        cb.tabIndex = -1;
+        cb.addEventListener("click", function (e) { e.preventDefault(); });
+        var cbox = el("span", "ssd-cbx");
+        cbox.appendChild(cb);
+        row.appendChild(cbox);
+      } else {
+        cb.addEventListener("change", function () { setPatch({ code: cb.checked }); });
+        row.appendChild(cb);
+      }
       row.appendChild(el("span", "ssd-dp-fieldname", name));
-      row.appendChild(el("span", "ssd-dp-fieldtag", tc("必需", "required")));
+      if (locked) row.appendChild(el("span", "ssd-dp-fieldtag", tc("必需", "required")));
       req.appendChild(row);
-    });
-    body.appendChild(req);
+    }
+    if (!isScene) reqRow(tc("名字", "Name"), true);
+    if (isScene) reqRow(tc("番号", "Code"), codeNeeded);
+    reqRow(tc("源编号", "Source ID"), true);
+    reqWrap.appendChild(req);
+    body.appendChild(reqWrap);
 
+    // 其他字段：右上角实时显示「已选 8 / 12」，一眼看出这次会带多少东西过去
+    var optWrap = el("div", "ssd-dp-fieldgroup");
+    var optHead = el("div", "ssd-dp-fieldgroup-h");
+    optHead.appendChild(el("span", "", tc("其他字段", "Other fields")));
+    var cnt = el("span", "ssd-dp-fieldcount", "");
+    optHead.appendChild(cnt);
+    optWrap.appendChild(optHead);
     var list = el("div", "ssd-dp-fields");
+    function refreshCount() {
+      var boxes = list.querySelectorAll('input[type="checkbox"]');
+      var on = 0;
+      for (var i = 0; i < boxes.length; i++) if (boxes[i].checked) on++;
+      cnt.textContent = on + " / " + boxes.length;
+    }
     keys.forEach(function (k) {
+      if (isScene && k === "code") return;   // 已在置顶组渲染
       var row = el("label", "ssd-dp-field");
       var cb = document.createElement("input");
       cb.type = "checkbox";
@@ -4584,18 +6692,22 @@
         var p = {};
         p[k] = cb.checked;
         setPatch(p);
+        refreshCount();
       });
       row.appendChild(cb);
       row.appendChild(el("span", "ssd-dp-fieldname", tc(labels[k][0], labels[k][1])));
       list.appendChild(row);
     });
-    body.appendChild(list);
+    optWrap.appendChild(list);
+    body.appendChild(optWrap);
+    refreshCount();
 
     // 演员 / 标签 / 工作室三态（C7，默认全写）。演员这一项原来是勾选框，
     // 「只关联库里已有的、别新建」没法表达 —— 而重名误建恰恰是最常被抱怨的
     // 那点（用户 2026-10-29）。
     if (isScene) {
-      body.appendChild(el("h3", "ssd-dp-set-h", tc("演员 / 标签 / 工作室", "Performers / Tags / Studio")));
+      var relWrap = el("div", "ssd-dp-fieldgroup");
+      relWrap.appendChild(el("div", "ssd-dp-fieldgroup-h", tc("关联处理", "Relations")));
       [["performers", tc("演员", "Performers")], ["tags", tc("标签", "Tags")], ["studio", tc("工作室", "Studio")]].forEach(function (p) {
         var row = el("div", "ssd-dp-setrow");
         row.appendChild(el("span", "ssd-dp-setname", p[1]));
@@ -4609,22 +6721,27 @@
           op.textContent = o[1];
           sel.appendChild(op);
         });
-        // 老存储值是布尔（true/false）→ 归一到三态字符串
-        var cur = bag[p[0]];
-        if (cur === true) cur = "all";
-        else if (cur === false) cur = "none";
-        sel.value = cur || "all";
+        sel.value = bag[p[0]] || "all";
         sel.addEventListener("change", function () {
           var patch = {};
           patch[p[0]] = sel.value;
           setPatch(patch);
         });
         row.appendChild(sel);
-        body.appendChild(row);
+        relWrap.appendChild(row);
       });
+      // 一张卡里三行下拉，不写一句就只剩三个看不懂的「全写」
+      // → 与上面三行隔一条淡线、行高压一档，跟「只影响发现页和演员弹层…」同一种处理（用户 2026-11-29）
+      relWrap.appendChild(el("div", "ssd-dp-sethint sep", tc(
+        "「只关联已有」不会新建档案；「不写」这一整块都不带。",
+        "Link existing only never creates records; Skip drops the whole group.")));
+      body.appendChild(relWrap);
     }
 
+    // 底部：左侧三个辅助动作、右侧「完成」（2026-11-28 重排版）——
+    // 原来四个按钮全挤在右边，「完成」和「恢复默认」只差一个字重，容易误点
     var foot = el("div", "ssd-dp-fieldsfoot");
+    var footL = el("div", "ssd-dp-fieldsfoot-l");
     [["all", tc("全选", "Select all")], ["none", tc("全不选", "Select none")],
      ["reset", tc("恢复默认", "Reset")]].forEach(function (b) {
       var btn = el("button", "ssd-dp-btn ghost sm", b[1]);
@@ -4635,6 +6752,8 @@
           var patch = {};
           keys.forEach(function (k) { patch[k] = b[0] === "all"; });
           if (isScene) {
+            // 番号在 codeDedupe 打开时是强制项，不跟随「全不选」
+            if (codeNeeded) patch.code = true;
             patch.tags = b[0] === "all" ? "all" : "none";
             patch.studio = patch.tags;
             patch.performers = patch.tags;   // 演员也是三态了，跟着一起全开/全关
@@ -4644,8 +6763,9 @@
         // 重建弹窗内容：勾选状态散在各 checkbox 上，就地改要全走一遍
         rebuild();
       });
-      foot.appendChild(btn);
+      footL.appendChild(btn);
     });
+    foot.appendChild(footL);
     var doneBtn = el("button", "ssd-dp-btn primary sm", tc("完成", "Done"));
     doneBtn.type = "button";
     doneBtn.addEventListener("click", close);
@@ -4872,9 +6992,14 @@
 
   function fillWhisparrSettings(host) {
     if (!host) return;
-    function paint() {
+    // showLoading：只有用户点「重试」才画「读取中…」。首次打开设置页还不知
+    // 有没有配置 Whisparr，整组先留空 —— 否则未配置它的人会先看到标题再被
+    // 撤走（用户 2026-11-15）。代价是配置了 Whisparr 的人要等一次请求才看到
+    // 这一组，插入而非闪烁。
+    function paint(showLoading) {
       host.innerHTML = "";
       if (_wsp.fetched && !_wsp.configured) { host.style.display = "none"; return; }
+      if (!_wsp.fetched && !showLoading) { host.style.display = "none"; return; }
       host.style.display = "";
       host.appendChild(el("h3", "ssd-dp-set-h", "Whisparr"));
       var box = el("div", "ssd-dp-set-box");
@@ -4892,7 +7017,7 @@
         retry.type = "button";
         retry.addEventListener("click", function () {
           _wsp.fetched = false;
-          paint();
+          paint(true);
           loadWhisparrProfiles(paint);
         });
         row.appendChild(retry);
@@ -4958,6 +7083,72 @@
     ignBox.appendChild(ignRow);
     wrap.appendChild(ignBox);
 
+    // 性别偏好（2026-11-28）：单独一行、单独一张卡。它不只管入库，还管五个
+    // 列表的可见性，塞进「入库默认字段」里会被读成只管落库（用户要求单独成行）。
+    var gBox = el("div", "ssd-dp-set-box");
+    var gRow = el("div", "ssd-dp-setrow ssd-dp-grow");
+    gRow.appendChild(el("span", "ssd-dp-setname", tc("性别偏好", "Gender preference")));
+    var gCtl = el("div", "ssd-dp-setctl ssd-dp-gset");
+    var gBtns = {};
+    function curGenders() { return genderFilterPrefs(dpPrefs()); }
+    function syncGBtns() {
+      var cur = curGenders();
+      GENDER_OPTS.forEach(function (o) {
+        var b = gBtns[o.value];
+        if (!b) return;
+        var on = cur.indexOf(o.value) >= 0;
+        b.classList.toggle("is-on", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        // 只剩这一项时不能取消：按钮 disabled 点不动，title 说清为什么
+        var last = on && cur.length === 1;
+        b.disabled = last;
+        b.title = last
+          ? tc(o.zh + "：至少保留一项", o.en + ": keep at least one")
+          : tc(o.zh, o.en);
+      });
+    }
+    GENDER_OPTS.forEach(function (o) {
+      var b = el("button", "ssd-dp-gbtn");
+      b.type = "button";
+      b.dataset.g = o.value;
+      b.innerHTML = genderIconSvg(o.value);
+      b.setAttribute("aria-label", tc(o.zh, o.en));
+      b.addEventListener("click", function () {
+        if (b.disabled) return;
+        var cur = curGenders();
+        var next = cur.indexOf(o.value) >= 0
+          ? cur.filter(function (x) { return x !== o.value; })
+          : cur.concat([o.value]);
+        if (!next.length) return;                 // 兜一层，正常由 disabled 挡住
+        b.disabled = true;
+        metaPut("gender", { filter: next }).then(function (r) {
+          b.disabled = false;
+          if (!r.ok) {
+            if (r.stale) { metaReload("gender"); metaStaleToast("gender"); }
+            else metaFailToast("gender", r);
+            return;
+          }
+          if (!dpSetPrefs({ genderFilter: next })) return;
+          syncGBtns();
+          // 纯本地重算：场景数据还在 SWR 缓存里（只重跑过滤管线，不重查源站）。
+          // 热门演员榜的缓存 key 里带性别集合，会按新偏好自己取一份。
+          resetDataState();
+          if (SSD.pollFollowed) SSD.pollFollowed(true);
+          ensureData(viewDataKeys(_dp.view));
+          render();
+        });
+      });
+      gCtl.appendChild(b);
+      gBtns[o.value] = b;
+    });
+    syncGBtns();
+    gRow.appendChild(gCtl);
+    gBox.appendChild(gRow);
+    gBox.appendChild(el("div", "ssd-dp-sethint",
+      tc("同时控制近期热门、累计热门、共同出演、热门演员榜、工作室场景，以及场景入库时写入哪些演员。",
+         "Also controls Trending, All-time, Co-starred, Trending performers and Studio scenes, plus which performers get written when adding a scene.")));
+    wrap.appendChild(gBox);
+
     // 入库字段卡片（§C6）：左边说明、右边 场景/演员 两个按钮 → 弹窗。
     // 与已忽略卡片并排在前，因为入库和忽略是同一件事的两面 —— 都是"点一下就
     // 落进库里"的操作，用户需要知道落进去的到底是什么。
@@ -5003,7 +7194,7 @@
     // 避免误导性地跳回下拉第一项
     if (dNow && dNow.source) srcSel.value = dNow.source.endpoint || dNow.source.name || "";
     else if (prefs.source) {
-      // 旧版存的是 box name，这里顺带解析成 endpoint 完成迁移
+      // 回显成下拉里的那一项（prefs.source 可能是 yml preferredBox 那种域名片段）
       var chosen = resolveSource(_dp.boxes || [], null);
       srcSel.value = (chosen && chosen.endpoint) || prefs.source;
     }
@@ -5013,7 +7204,7 @@
           "保存失败：本地存储已满，请先在设置里「重置」清出空间。",
           "Could not save: local storage is full — reset the settings to free space first."));
       }
-      _dp.d = {}; _dp.err = {}; _dp.fetchedAt = 0; _dp.page = 1;
+      resetDataState();
       // 角标按当前数据源统计（单源口径），切源后立即重算一次
       if (SSD.pollFollowed) SSD.pollFollowed(true);
       ensureData(viewDataKeys(_dp.view));
@@ -5036,7 +7227,7 @@
       if (v > 3650) v = 3650;
       inpW.value = String(v);
       dpSetPrefs({ recentDays: v });
-      _dp.d = {}; _dp.err = {}; _dp.fetchedAt = 0; _dp.page = 1;
+      resetDataState();
       if (SSD.pollFollowed) SSD.pollFollowed(true);
       ensureData(viewDataKeys(_dp.view));
       render();
@@ -5063,6 +7254,7 @@
     try { notifyOn = localStorage.getItem("SSD:dp:notify") !== "0"; } catch (_) {}
     var swN = switchToggle(notifyOn, function (on) {
       try { localStorage.setItem("SSD:dp:notify", on ? "1" : "0"); } catch (_) {}
+      try { if (SSD.dpSharedPrefs) SSD.dpSharedPrefs.patch({ notify: !!on }); } catch (_) {}
       try { window.dispatchEvent(new CustomEvent("ssd:notify-changed")); } catch (_) {}
     }, notifyLabel);
     rowN.appendChild(swN);
@@ -5092,6 +7284,58 @@
     rowI.appendChild(makeImportButton());
     secG.appendChild(rowI);
     wrap.appendChild(secG);
+
+    // ── 筛选（K1 / K4）──────────────────────────────────────────────────────
+    // 两个开关都放这里（用户 2026-11-26）。标签按钮开关只管「显示不显示」——
+    // 关掉时连同已选规则一起清掉，否则列表还被筛着却找不到取消的地方
+    wrap.appendChild(el("h3", "ssd-dp-set-h", tc("筛选", "Filters")));
+    var secF = el("div", "ssd-dp-set-box");
+    var tagBtnLabel = tc("演员 / 工作室「发现」标签显示「标签」筛选按钮",
+      "Show the tag-filter button on the performer/studio Discover tab");
+    var rowTB = el("div", "ssd-dp-setrow");
+    rowTB.appendChild(el("span", "ssd-dp-setname", tagBtnLabel));
+    rowTB.appendChild(switchToggle(prefs.tagButton !== false, function (on) {
+      if (!dpSetPrefs({ tagButton: !!on })) {
+        settingsWarn(wrap, tc("保存失败：本地存储已满，请先在设置里「重置」清出空间。",
+          "Could not save: local storage is full — reset the settings to free space first."));
+        return;
+      }
+      syncTagButtonMount();
+      _dp.page = 1;
+      render();
+      // 演员 tab 是另一套常驻 DOM：通知它重画工具栏（关掉后按钮立即消失）
+      try { window.dispatchEvent(new CustomEvent("ssd:tagpref-changed")); } catch (_) {}
+    }, tagBtnLabel));
+    secF.appendChild(rowTB);
+    secF.appendChild(el("div", "ssd-dp-sethint", tc(
+      "只筛本地已经拉到的场景，不额外请求源站。关掉后按钮与已选标签一起收起。",
+      "Filters already-fetched scenes only — no extra source requests. Turning it off also clears the active tag rules.")));
+
+    // K4：带标签问源站（默认关）。开着时演员/工作室「发现」tab 会把「必须有」
+    // 的标签交给 stash-box 去筛，列表语义从「窗口内全部」变成「源上带这些标签的全部」
+    var askLabel = tc("「发现」标签把「必须有」的标签交给源站筛选",
+      "Ask the stash-box for the must-have tags on the Discover tab");
+    var rowAK = el("div", "ssd-dp-setrow");
+    rowAK.appendChild(el("span", "ssd-dp-setname", askLabel));
+    rowAK.appendChild(switchToggle(prefs.askTags === true, function (on) {
+      if (!dpSetPrefs({ askTags: !!on })) {
+        settingsWarn(wrap, tc("保存失败：本地存储已满，请先在设置里「重置」清出空间。",
+          "Could not save: local storage is full — reset the settings to free space first."));
+        return;
+      }
+      _dp.page = 1;
+      // 演员 tab 那一侧要带新规则重查源站，通知它（重画工具栏不够）
+      try { window.dispatchEvent(new CustomEvent("ssd:asktags-changed")); } catch (_) {}
+      render();
+    }, askLabel));
+    secF.appendChild(rowAK);
+    secF.appendChild(el("div", "ssd-dp-sethint", tc(
+      "开着时：还没拉全窗口的一页页结果会带标签重问源站（「必须有」→ 源端筛，「排除」→ 本地筛）；" +
+      "源上没有这个标签就跳过它并写清原因。ThePornDB 不认这套，仍旧本地筛。",
+      "When on, a tab that hasn't loaded the whole range asks the stash-box again with the tags " +
+      "(must-have → source-side, excluded → filtered here). A source without the tag is skipped and said so. " +
+      "ThePornDB keeps filtering locally.")));
+    wrap.appendChild(secF);
 
     // ── Whisparr（用户 2026-11-09）──────────────────────────────────────────
     // 只对 stashdb.org 源的场景生效。Whisparr 加片必须带 qualityProfileId ——
@@ -5125,22 +7369,24 @@
     selPos.value = dpBadgePos();
     selPos.addEventListener("change", function () {
       dpSetPrefs({ badgePos: selPos.value });
-      // 自定义角标要占左上 → 工作室角标（若也在左上）让到右上
-      if (selPos.value === "tl" && dpStudioBadge() === "tl") dpSetPrefs({ studioBadge: "tr" });
+      // 自定义角标要占的角若有工作室角标 → 工作室让到右上（它的默认位，
+      // 永远不会被另两组占用），见下方 setStudio 的对称规则
+      if (selPos.value === dpStudioBadge()) dpSetPrefs({ studioBadge: "tr" });
       syncBadgeSelects();
       applyBadgePrefs();
     });
     rowB3.appendChild(selPos);
     secB.appendChild(rowB3);
 
-    // 工作室名（原生 .studio-overlay）：隐藏 / 右上（默认）/ 左上
-    // 「左上」与「默认角标位置 = 左上」互斥 —— 左上角只放一组，选了这边另一组
-    // 自动让位（见下方 setStudio / setPos 的联动）
+    // 工作室名（原生 .studio-overlay）：隐藏 / 右上（默认）/ 左上 / 左下
+    // 左半边两条（左上、左下）与「默认角标位置」互斥 —— 同一个角只放一组，选了
+    // 这边另一组自动让到另一边（见下方 setStudio 的联动）
     var rowB1 = el("div", "ssd-dp-setrow");
     rowB1.appendChild(el("span", "ssd-dp-setname", tc("显示工作室角标", "Show studio badge")));
     var selStudio = document.createElement("select");
     selStudio.className = "ssd-dp-setsel";
-    [["none", tc("隐藏", "Hidden")], ["tr", tc("右上", "Top right")], ["tl", tc("左上", "Top left")]]
+    [["none", tc("隐藏", "Hidden")], ["tr", tc("右上", "Top right")], ["tl", tc("左上", "Top left")],
+     ["bl", tc("左下", "Bottom left")]]
       .forEach(function (o) {
         var op = document.createElement("option");
         op.value = o[0];
@@ -5150,8 +7396,9 @@
     selStudio.value = dpStudioBadge();
     var setStudio = function (v) {
       dpSetPrefs({ studioBadge: v });
-      // 工作室占住左上 → 自定义角标让到左下
+      // 工作室占住左侧某角 → 自定义角标让到另一角（左上 ⇄ 左下）
       if (v === "tl") dpSetPrefs({ badgePos: "bl" });
+      if (v === "bl") dpSetPrefs({ badgePos: "tl" });
       syncBadgeSelects();
       applyBadgePrefs();
     };
@@ -5360,9 +7607,11 @@
       ["downloaderType", tc("下载器", "Downloader"), "select:qbittorrent,motrix"],
       ["downloaderUrl", tc("下载器地址（qBittorrent 网页 / Motrix RPC）", "Downloader URL (qBittorrent web page / Motrix RPC)"), "text"],
       ["downloaderUsername", tc("qBittorrent 用户名", "qBittorrent user name"), "text"],
-      ["downloaderPassword", tc("qBittorrent 密码 / Motrix 密钥", "qBittorrent password / Motrix secret"), "password"],
-      // local patch: the qBittorrent category every push gets (empty = none)
+      ["downloaderPassword", tc("qBittorrent 密码或 API 密钥（qbt_…）/ Motrix 密钥", "qBittorrent password or API key (qbt_…) / Motrix secret"), "password"],
+      // the qBittorrent category every push gets (empty = none)
       ["downloaderCategory", tc("推送分类（qBittorrent，区分大小写）", "Push category (qBittorrent, case sensitive)"), "text"],
+      // (the original's yml switch: a scene with the same code counts as in the library, too)
+      ["codeDedupe", tc("番号相同也算「在库中」（适合 JAV）", "A matching scene code counts as in the library (for JAV)"), "select:false,true", "false", { "false": tc("关", "Off"), "true": tc("开", "On") }],
       ["whisparrUrl", tc("Whisparr 地址（可选）", "Whisparr URL (optional)"), "text"],
       ["whisparrApiKey", tc("Whisparr API Key", "Whisparr API key"), "password"],
     ];
@@ -5379,7 +7628,7 @@
             op.textContent = (def[4] && def[4][v]) || (v === "motrix" ? "Motrix" : "qBittorrent"); // Stash UI: labels per field
             inp.appendChild(op);
           });
-          inp.value = cfg[def[0]] || def[3] || "qbittorrent";
+          inp.value = String(cfg[def[0]] || def[3] || "qbittorrent");
         } else {
           inp = document.createElement("input");
           inp.type = def[2];
@@ -5418,8 +7667,8 @@
     reset.type = "button";
     reset.addEventListener("click", function () {
       try { localStorage.removeItem(LS_PREFIX + "prefs"); } catch (_) {}
-      _dp.sort = "date-desc"; _dp.page = 1;
-      _dp.d = {}; _dp.err = {}; _dp.fetchedAt = 0;
+      _dp.sort = "date-desc"; _dp.previewSort = "date-asc"; _dp.page = 1;
+      resetDataState();
       if (_dp.refs.sort) _dp.refs.sort.value = "date-desc";
       if (_dp.refs.perPage) _dp.refs.perPage.value = "24";
       ensureData(viewDataKeys(_dp.view));
@@ -5470,10 +7719,14 @@
   var _unreadDataRef = null; // 触发过一次未读重算的数据引用（防重复刷事件）
 
   // ── 页面组件（React 壳 + ref 挂载 vanilla 渲染，curator 同款模式）────────
-  // Stash UI mounts the page into a div and calls the returned function when the page goes away
+  // Stash UI mounts the page into a div and calls the returned function when the page goes away. The settings
+  // shared between devices are waited for first (at most the few seconds dpPrefsReady allows)
   SSD.discoverMount = function (root) {
-    mountPage(root);
-    return function () { root.innerHTML = ""; };
+    var alive = true;
+    (SSD.dpPrefsReady || Promise.resolve()).then(function () {
+      if (alive) mountPage(root);
+    });
+    return function () { alive = false; root.innerHTML = ""; };
   };
   try { window.dispatchEvent(new CustomEvent("ssd:discover-ready")); } catch (_) {}
 
@@ -5588,7 +7841,28 @@
         render();
       }, 250);
     });
-    bar.appendChild(refs.search);
+    // 框 + 清空按钮同一层（按钮绝对定位在框内右侧）：flex 宽度规则挂在
+    // .ssd-dp-searchwrap 上，input 自己撑满这一层
+    var searchWrap = el("span", "ssd-dp-searchwrap");
+    searchWrap.appendChild(refs.search);
+    refs.searchWrap = searchWrap;
+    attachClearX(refs.search, searchWrap, function () {
+      // 防抖还挂着的话，点完清空 250ms 后旧值会被写回去，这里先掐掉
+      clearTimeout(debounceT);
+      _dp.search = "";
+      _dp.page = 1;
+      render();
+      refs.search.focus();
+    });
+    bar.appendChild(searchWrap);
+
+    // 标签筛选（K1）：排在控件组最前，紧挨搜索框（两者都决定「看哪些片」）。
+    // 工具栏常驻不重建：计数由 render() 末尾的 ssdRefresh 刷、可见性由
+    // syncTagFilter 按当前视图刷。开关在「发现页 › 设置」，默认开
+    if (dpPrefs().tagButton !== false) {
+      refs.tagf = mountTagFilter();
+      if (refs.tagf) bar.appendChild(refs.tagf);
+    }
 
     // ── 多选工具栏（§13.3）：同一个 .ssd-dp-toolbar 原地变身 ──
     // 不新增固定条：进入多选后搜索框 / 排序 / 数据源 / 每页 / 卡片大小全部收掉
@@ -5635,17 +7909,22 @@
     refs.sort.title = tc("排序方式", "Sort by");
     refs.sort.setAttribute("aria-label", tc("排序方式", "Sort by"));
     [["date-desc", tc("发布日期 ↓", "Date ↓")], ["date-asc", tc("发布日期 ↑", "Date ↑")],
-     ["title", tc("标题 A-Z", "Title A-Z")], ["hot", tc("原榜顺序", "List order")]].forEach(function (o) {
+     ["title", tc("标题 A-Z", "Title A-Z")],
+     // 演员数：↑ 少→多（找单人场景），↓ 多→少
+     ["perf-asc", tc("演员数 ↑", "Performers ↑")], ["perf-desc", tc("演员数 ↓", "Performers ↓")],
+     ["hot", tc("原榜顺序", "List order")]].forEach(function (o) {
       var op = document.createElement("option");
       op.value = o[0];
       op.textContent = o[1];
       refs.sort.appendChild(op);
     });
-    refs.sort.value = _dp.sort || "date-desc";
+    refs.sort.value = effectiveSort();
     refs.sort.addEventListener("change", function () {
-      _dp.sort = refs.sort.value;
+      var v = refs.sort.value;
+      // 预告的排序只活在本次会话：不写偏好，重开页面回到发布日期升序
+      if (previewActive()) _dp.previewSort = v;
+      else { _dp.sort = v; dpSetPrefs({ sort: v }); }
       _dp.page = 1;
-      dpSetPrefs({ sort: _dp.sort });
       render();
     });
     tools.appendChild(refs.sort);
@@ -5672,11 +7951,16 @@
     // 位置用户 2026-10-30 定：紧跟「24 / 页」右侧 —— 两者都是「这一屏怎么展示」，
     // 而右边那颗视图切换是同一语义的延续。原先排在排序下拉之前，离得远且和
     // 排序/分页两种语义混在一起。进多选后它自己也被隐藏 —— 退出走工具栏里的 ×
+    // 多选入口兼开关（用户 2026-11-29）：窄屏多选态下点开「更多」还能再点它
+    // 退出 —— 桌面多选态这颗按钮不显示，退出走多选栏里的 ×
     refs.selBtn = el("button", "ssd-dp-selbtn", I.selToggle);
     refs.selBtn.type = "button";
     refs.selBtn.title = tc("多选", "Select");
     refs.selBtn.setAttribute("aria-label", tc("多选", "Select"));
-    refs.selBtn.addEventListener("click", function () { enterSel(); });
+    refs.selBtn.setAttribute("aria-pressed", "false");
+    refs.selBtn.addEventListener("click", function () {
+      if (_dp.sel.on) exitSel(); else enterSel();
+    });
     tools.appendChild(refs.selBtn);
 
     var vt = el("div", "ssd-dp-viewtoggle");
@@ -5822,6 +8106,11 @@
     if (_dp.sel.on) exitSel();
     _dp.view = view;
     _dp.page = 1;
+    // 重进关注页 = 一次显式进入：重新按读状态分档排序（用户 2026-12-02）。
+    // 页内的读状态变化不再重排，靠 _dp.followSeq 冻住顺序。
+    if (view === "follow") _dp.followSeq = null;
+    // 换视图 = 换依赖集合：上一屏没落地的集合别算进新视图的「加载中 n/N」
+    _dp.booting = {}; _dp.bootTotal = 0;
     ensureData(viewDataKeys(view));
     render();
     try { var root = _dp.refs.content; if (root && root.closest(".ssd-dp-page")) window.scrollTo({ top: 0, behavior: "smooth" }); } catch (_) {}
@@ -5841,7 +8130,7 @@
       sel.setAttribute("aria-label", tc("数据源", "Source"));
       sel.addEventListener("change", function () {
         dpSetPrefs({ source: sel.value });
-        _dp.d = {}; _dp.err = {}; _dp.fetchedAt = 0; _dp.page = 1;
+        resetDataState();
         // 角标按当前数据源统计（单源口径），切源后立即重算一次
         if (SSD.pollFollowed) SSD.pollFollowed(true);
         ensureData(viewDataKeys(_dp.view));
@@ -5869,17 +8158,78 @@
     var now = Date.now();
     if (now - (_dp.lastRefreshAt || 0) < 2000) return;
     _dp.lastRefreshAt = now;
+    // 刷新按钮在页头、每个视图都在，语义是「重拉整页」：四族主数据集一起重取
+    // （refreshAll 会清掉这个源的全部缓存，只重取当前视图会让切过去时全变冷），
+    // 但只重画当前视图；当前视图自己的次级榜单（累计热度）附在四族后面一起取。
+    var keys = viewDataKeys("overview");
+    // 当前视图的次级榜单（累计热度）也要一起重拉：refreshAll 会清掉这个源的全部缓存，
+    // 只重取四族的话会出现「缓存已清、卡片和时间都不动，只有重进才重拉」——
+    // 用户 2026-12-02：卡片消失或卡片不变都像故障，点了刷新就得真重拉。
+    viewDataKeys(_dp.view).forEach(function (k) {
+      if (keys.indexOf(k) < 0) keys.push(k);
+    });
+    // 新增计数要拿刷新前的快照比。内存里没有旧数据（首次进入直接点刷新）就没法
+    // 算差值 —— 那时候按空集合比会得到「+187」这种荒谬数字，所以只显示时间。
+    var oldIds = {}, hasOld = false;
+    ["latest", "trending", "studios"].forEach(function (k) {
+      var ids = datasetSceneIds(k, _dp.d[k]);
+      if (ids) { oldIds[k] = ids; hasOld = true; }
+    });
     _dp.refreshing = true;
-    render();
+    _dp.refreshKeys = keys;
+    _dp.refreshPending = {};
+    keys.forEach(function (k) { _dp.refreshPending[k] = true; });
+    setRefreshNote(null);
+    // 不清卡、不重建：卡片降到半透明 + 模块图标转圈，数据集一到就整块亮回来。
+    // 重建会把 content 清空，用户正看到一半就被拽回顶部（主动点刷新时人都在页头，
+    // 但滚下去看进度时被拽回来一样难受）。
+    syncChrome();
     refreshAll().then(function () {
-      var keys = viewDataKeys("overview");
-      _dp.d = {}; _dp.err = {}; _dp.fetchedAt = 0;
-      ensureData(keys, true);
-      pollSettled(keys, function () { _dp.refreshing = false; render(); });
+      ensureData(keys, true, false, true);
+      pollSettled(keys, function () {
+        _dp.refreshing = false;
+        _dp.refreshPending = null;
+        // 没拿到的：有旧数据就留着、模块常驻降暗（用户 2026-12-02：失败后卡片应
+        // 一直是灰的，直到重开页面才清空）；没有旧数据才留错误框给重试。
+        // 以前直接 delete _dp.d[k]，但 DOM 不会当场重绘 —— 卡片还亮着能点，看着像
+        // 刚刷新过，切个视图又突然全空，两种错都在。
+        var failed = 0, restore = [];
+        keys.forEach(function (k) {
+          if (!_dp.err[k]) { clearStale(k); return; }
+          failed++;
+          if (_dp.d[k]) {
+            // 保留数据 + 清掉 err，任何后续重绘（搜索/切视图/翻页）都还画旧卡
+            markStale(k, false);
+            _dp.err[k] = null;
+            restore.push(k);
+          }
+        });
+        // 失败时模块已被换成错误框（afterDataset）：把保留数据的这几块重建成旧卡，
+        // 再统一由 syncBusyMarks 压成降暗态
+        if (restore.length && _dp.view === "overview") refreshModules(restore);
+        if (failed) {
+          // 异常优先于新增数，且常驻到下一次全部成功（各集成功落地时 clearStale）
+          setRefreshNote({ text: tc("刷新失败", "Refresh failed"), fail: true });
+        } else if (hasOld) {
+          var added = 0;
+          ["latest", "trending", "studios"].forEach(function (k) {
+            var nowIds = datasetSceneIds(k, _dp.d[k]), before = oldIds[k];
+            if (!nowIds || !before) return;
+            Object.keys(nowIds).forEach(function (id) { if (!before[id]) added++; });
+          });
+          setRefreshNote({ text: added ? "+" + added : tc("无新增", "no new"), until: Date.now() + REFRESH_NOTE_MS });
+        }
+        // 各模块在数据集落地时就地换过了（afterDataset → refreshModules），收尾
+        // 再整页重建只会让最后一批卡片多闪一次；总览只补页头状态。
+        if (_dp.view === "overview") syncChrome();
+        else render();
+      });
     }).catch(function (e) {
+      // 配置都取不到（没配源 / 配置查询失败）时，旧内容还能看：别清屏，抛 toast
       _dp.refreshing = false;
-      _dp.err.latest = e;
-      render();
+      _dp.refreshPending = null;
+      syncChrome();
+      SSD.toast(errText(e), { duration: 6000 });
     });
   }
 
@@ -5908,11 +8258,11 @@
   // 三项都是纯 CSS 开关：只切 .ssd-dp-page / 弹层上的 data-* 属性，不重建卡片
   // （重建会打断弹层、丢滚动位置）。作用范围仅限发现页与演员弹层，演员详情
   // 「发现」tab 不经过这些选择器，保持原样。
-  // "tr" 右上（默认）/ "tl" 左上 / "none" 隐藏。布尔值是上一版未发版实现的残留，
-  // 顺手归一以免旧 localStorage 让下拉落到空值。
+  // "tr" 右上（默认）/ "tl" 左上 / "bl" 左下 / "none" 隐藏。布尔值是上一版未发版
+  // 实现的残留，顺手归一以免旧 localStorage 让下拉落到空值。
   function dpStudioBadge() {
     var v = dpPrefs().studioBadge;
-    if (v === "tl") return "tl";
+    if (v === "tl" || v === "bl") return v;
     if (v === "none" || v === 0 || v === false) return "none";
     return "tr";
   }
@@ -5980,7 +8330,10 @@
     var gap = parseFloat(cs.columnGap);
     if (isNaN(gap)) gap = 0;
     var avail = bar.clientWidth - padX;
-    var need = TB_SEARCH_MIN + gap + toolsNaturalWidth();
+    // 标签按钮常驻在搜索框右侧，也必须算进「单行装不装得下」——
+    // 漏掉它时 768 竖屏会刚好差一个按钮宽，右侧控件被挤出可视区
+    var tagW = _dp.refs.tagf && _dp.refs.tagf.offsetWidth ? _dp.refs.tagf.offsetWidth + gap : 0;
+    var need = TB_SEARCH_MIN + gap + tagW + toolsNaturalWidth();
     var collapse = need > avail + 0.5;
     if (collapse === bar.classList.contains("is-collapsed")) {
       // 展开态只在收起态下有意义：万一状态残留（宽度刚变过），这里兜一下
@@ -6022,11 +8375,36 @@
     });
   }
 
-  function render() {
+  // 整页重建的第一句是 c.innerHTML=""，文档在那瞬间塌到只剩页头，浏览器立刻把
+  // scrollTop 钳到 0 —— 之后内容补回来也不会自己恢复。所以同视图重建前记一次、
+  // 建完写回去；换视图本就该回顶部（switchView / ?view= 会显式滚），不记。
+  var _renderedView = "";
+  function pageScrollTop() {
+    var s = document.scrollingElement || document.documentElement;
+    return (s && s.scrollTop) || 0;
+  }
+  function setPageScrollTop(y) {
+    var s = document.scrollingElement || document.documentElement;
+    if (s && s.scrollTop !== y) s.scrollTop = y;
+  }
+
+  function render(opts) {
     var refs = _dp.refs;
     if (!refs.content) return;
+    // 这一帧重新收集标签面板的计数基础（filterItems / 关注视图逐笔 push 进来）
+    _dp.tagBase = [];
+    // 累计热度锁定/还原「原榜顺序」要在 syncChrome 之前定下来（它读 _dp.sort）
+    syncPopSort();
     syncChrome();
-    renderContent();
+    syncSortControl();
+    renderContent(opts);
+    // 面板挂在常驻工具栏上、不会随内容重建：每帧按最新数据刷一次条数/角标
+    syncTagFilter();
+    // 刚建出来的模块要补刷新态：syncChrome 跑在 renderContent 之前，那时还没有
+    // 这些节点（刷新中切回总览，会看到模块全亮着却写着「更新中」）
+    syncBusyMarks();
+    // 子 tab 行里的「累计热度更新时间」跟内容一起重建，这里补一次
+    syncSubTime();
   }
 
   // follow tab 红点：原实现只在「有事件到达」时挂/摘，页面重建 tabs 或事件
@@ -6062,6 +8440,14 @@
       if (!d) refs.chips.innerHTML = "";
       else {
         var n = (d.latest || []).length + (d.preview || []).length;
+        // 回归 F3：源全挂（或只剩一份空缓存）时写「0 scenes」等于宣布库被清空。
+        // 拿不到就写 —，把原因放 title；有真实数据时一律照常显示数字
+        var blind = dataBlind(d, n);
+        var blindTip = blind
+          ? tc("数字不是 0 而是未知：" + blindReason(d), "Counts are unknown, not zero: " + blindReason(d))
+          : "";
+        var nTxt = blind ? "—" : String(n);
+        var perfTxt = blind ? "—" : String(d.linkedCount || 0);
         // 文案按窄屏算过（用户 2026-11-08）：四位数时「个新场景 / 位关联演员 /
         // 数据源」会顶到 321px，360 屏（容器 299）直接换行；缩成「个场景 /
         // 位演员 / 源」后中文 273px。英文用 DS（data source，不是 DB）+ 4px 间距
@@ -6069,16 +8455,27 @@
         var srcName = SSD.brandNameForEndpoint(d.source.endpoint, d.source.name);
         var srcTip = tc("数据源：", "Source: ") + srcName;
         refs.chips.innerHTML =
-          '<span class="ssd-dp-chip"><b>' + n + "</b> " + tc("个场景", "scenes") + "</span>" +
-          '<span class="ssd-dp-chip"><b>' + (d.linkedCount || 0) + "</b> " + tc("位演员", "performers") + "</span>" +
+          '<span class="ssd-dp-chip"' + (blindTip ? ' title="' + blindTip + '"' : "") + '><b>' + nTxt + "</b> " + tc("个场景", "scenes") + "</span>" +
+          '<span class="ssd-dp-chip"' + (blindTip ? ' title="' + blindTip + '"' : "") + '><b>' + perfTxt + "</b> " + tc("位演员", "performers") + "</span>" +
           '<span class="ssd-dp-chip" title="' + srcTip + '">' +
             tc("源", "DS") + "<b>" + srcName + "</b></span>";
       }
     }
-    // 窄屏刷新反馈：状态文字变「更新中…」+ 标题图标旋转（用户 2026-10-27）
+    // 窄屏刷新反馈：状态文字带本轮进度（更新中 2/4），刷新结束后短暂显示本轮
+    // 结果（+3 / 无新增）或常驻失败数（用户 2026-11-15）
     if (refs.updated) {
-      refs.updated.textContent = _dp.refreshing ? tc("更新中…", "Updating…") : relTime(_dp.fetchedAt);
+      refs.updated.textContent = statusText();
       refs.updated.setAttribute("aria-busy", _dp.refreshing ? "true" : "false");
+      // 手动刷新失败染红（常驻到下次成功）；静默失败只留灰字，别在弱网下天天报警
+      var rn = _dp.refreshNote;
+      refs.updated.classList.toggle("is-fail", !!(rn && rn.fail && !rn.soft));
+      refs.updated.classList.toggle("is-soft", !!(rn && rn.fail && rn.soft));
+      // 悬停可核验：文案只说「刚刚」，到底几点刷的靠这行，用户怀疑没刷新时能自己查
+      if (_dp.fetchedAt) {
+        refs.updated.title = tc("上次刷新 " + fmtClock(_dp.fetchedAt), "Last refresh " + fmtClock(_dp.fetchedAt));
+      } else {
+        refs.updated.removeAttribute("title");
+      }
     }
     if (refs.title) {
       var tsvg = refs.title.querySelector("svg");
@@ -6095,7 +8492,20 @@
       });
       // TPDB 下「热门」实为全站最新（A 方案）：tab 文案随当前源同步
       var tb = refs.tabs.querySelector('[data-view="trending"] span');
-      if (tb) tb.textContent = trendingTitle();
+      if (tb) {
+        tb.textContent = trendingTitle();
+        // 回归 O3：TPDB 没有热度榜，这个 tab 列的是「全站最新」。只改名不解释，
+        // 用户会以为热度榜坏了（或以为改名是 bug），所以补一句悬停说明
+        var tTab = tb.parentNode;
+        if (tTab) {
+          if (trendingOnTPDB()) {
+            tTab.title = tc("ThePornDB 不提供热度榜，这个 tab 按入库时间列全站最新",
+              "ThePornDB has no popularity ranking — this tab lists the newest releases site-wide");
+          } else {
+            tTab.removeAttribute("title");
+          }
+        }
+      }
       syncTabDot();
     }
     if (refs.gridBtn && refs.listBtn) {
@@ -6118,19 +8528,45 @@
       // 多选态：同一行原地变身（§13.3）。选择模式里没有「收进更多」的概念，
       // 一律摊平，否则窄屏会连多选按钮组一起收进面板
       refs.bar.classList.toggle("is-selecting", !!_dp.sel.on);
+      // 多选态停用「会换掉这一屏装的是哪些片」的控件（用户 2026-11-29）：
+      // 选中集跨页累积，这时改排序/每页/卡片大小会让「已选 N 项」指向另一批
+      // 条目。窄屏点开「更多」看得见它们，所以除了 CSS 置灰还要真 disabled，
+      // 免得键盘 Tab 进去把值改了。
+      if (refs.sort) refs.sort.disabled = !!_dp.sel.on;
+      if (refs.perPage) refs.perPage.disabled = !!_dp.sel.on;
+      if (refs.csize) refs.csize.disabled = !!_dp.sel.on;
+      if (refs.srcSel) refs.srcSel.disabled = !!_dp.sel.on;
+      if (refs.selBtn) {
+        refs.selBtn.classList.toggle("on", !!_dp.sel.on);
+        refs.selBtn.setAttribute("aria-pressed", _dp.sel.on ? "true" : "false");
+        refs.selBtn.title = _dp.sel.on ? tc("退出多选（Esc）", "Exit selection (Esc)") : tc("多选", "Select");
+        refs.selBtn.setAttribute("aria-label", refs.selBtn.title);
+      }
       if (_dp.sel.on) {
-        refs.bar.classList.remove("is-collapsed");
+        // 多选态保留搜索行（用户 2026-11-29）：窄屏沿用收起态 —— 搜索框 + 标签 +
+        // 更多按钮还是那一行，其它控件收在「更多」里，多选栏落到下一行（CSS order）；
+        // 宽屏摊平，tools 只剩视图切换、绝对定位在右侧。
+        var narrowTB = (refs.bar.clientWidth || window.innerWidth) <= 560;
+        refs.bar.classList.toggle("is-collapsed", narrowTB);
+        // 进多选一律把「更多」面板收起（用户 2026-11-29）：不收起的话一进来
+        // 先看到半排被置灰的控件，还要手动关一次
         setToolsOpen(false);
         syncSelBar();
       }
     }
     // 控件组的显隐（滑块/数据源）会改宽度 → 重新判定筛选行要不要收起
     syncToolbar();
+    // 刷新中的降暗/转圈跟着页头一起刷：总览按模块、其他视图整片
+    syncBusyMarks();
   }
 
-  function renderContent() {
+  // opts.top：换页这种「明确换一屏」的重建，建完回顶部（与以前被钳到 0 的观感一致）
+  function renderContent(opts) {
     var c = _dp.refs.content;
     if (!c) return;
+    var wantTop = !!(opts && opts.top);
+    var keepY = wantTop || _dp.view !== _renderedView ? 0 : pageScrollTop();
+    _renderedView = _dp.view;
     c.innerHTML = "";
     ensureData(viewDataKeys(_dp.view));
     // 没配 stash-box 是全局状态：原先 6 个模块各挂一条「未配置」+ 重试，一屏
@@ -6156,6 +8592,7 @@
       nbActs.appendChild(nbSet);
       nb.appendChild(nbActs);
       c.appendChild(nb);
+      setPageScrollTop(keepY);
       return;
     }
     switch (_dp.view) {
@@ -6173,6 +8610,7 @@
     // 多选态跨渲染保持：切网格/列表、批量入库后列表刷新都要重新打标记
     applySelMarks();
     if (_dp.sel.on) syncSelBar();
+    setPageScrollTop(keepY);
   }
 
   // 入库后：失效本地 memo（ownedKeys 变了）→ 重算当前视图的数据集。
@@ -6196,9 +8634,9 @@
   });
 
   // 弹窗里翻到某条场景（箭头 / 横滑 / 方向键，用户 2026-11-01）：标已读并摘红框。
-  // 点卡片那条路径本来就挂在 click 上，这里只补"翻过去"的情况。
   // 不 render()：翻页期间重建整组卡片会把手势/箭头脚下的节点换掉（主 JS 的
-  // 序列指向旧节点），所以就地摘类，分组头的"N 部未读"等下次重渲染再对齐。
+  // 序列指向旧节点），所以就地摘类。点卡那条路径同样不重建（用户 2026-12-02），
+  // d.el 始终是活节点；计数与按钮显隐交给 paintFollowCounts。
   window.addEventListener("ssd:scene-viewed", function (e) {
     var d = (e && e.detail) || {};
     var item = d.item;
@@ -6210,7 +8648,7 @@
       el.classList.remove("ssd-row-new");
     }
     emitUnread();
-    // 顶部与分组头的数字就地刷新；分组排序留到下次完整渲染
+    // 顶部与分组头的数字就地刷新；分组排序由快照冻住，留到下次显式动作
     paintFollowCounts();
   });
 
@@ -6225,8 +8663,31 @@
   // ═══ init ════════════════════════════════════════════════════════════════
   function init() {
     console.log("[SSD] discover.js v" + (SSD.version || "?") + " loaded");
-    migratePreviewPref(); // 旧「预告不提醒」开关 → 新「预告也计入提醒」（用户 2026-10-27）
-    THEME.start();
+    // 共享设置（跨设备，2026-12-02）：入库字段 / 通用 / 筛选 / Whisparr / 通知开关。
+    // 主 JS 在插件加载时已经拉起来了（筛选要服务发现 tab），这里等它，不重复请求。
+    // 页面挂载等这一次（最多 4s）：先按本机旧值查一轮、再按服务器值重查纯属浪费。
+    var prefsSync = SSD.dpPrefsSync || ((SSD.dpSharedPrefs && SSD.dpSharedPrefs.sync)
+      ? SSD.dpSharedPrefs.sync() : Promise.resolve(false));
+    SSD.dpPrefsReady = new Promise(function (res) {
+      var done = false;
+      function fin() { if (!done) { done = true; res(); } }
+      prefsSync.then(fin, fin);
+      setTimeout(fin, 4000);
+    });
+    // 服务器那份晚到（超过 4s 才回来）：页面已经在用本机旧值，按新设置重查一次
+    window.addEventListener("ssd:prefs-changed", function () {
+      if (!_dp.refs.page) return;
+      resetDataState();
+      ensureData(viewDataKeys(_dp.view));
+      render();
+    });
+    followBootstrap();    // 共享关注名单：服务端优先，空则上传本机这份（论坛 #63）
+    genderBootstrap();    // 性别偏好同理（跨设备一致，不再跟着浏览器走）
+    ignoreBootstrap();    // 忽略名单同理
+    readBootstrap();      // 已读记录：并集合并，空则上传本机这份
+    sweepBadDpKeys();     // 坏键兜底清理（用户 2026-11-27 回归 F6）
+    purgeOldCacheVersions(); // 升 v4 后旧的 .v1/.v2/.v3 缓存（只占配额、不再被读）
+    migrateSmallCaches();    // 小对象缓存（owned/linked/trendingPerf/coAvatar）统一进 IDB
     // follow tab 红点跟随导航角标同一事件流（§10；P5 轮询驱动）
     // 初值先取主 JS 写入的 unread.v1（硬刷新后事件可能早于本页挂载）
     try {
@@ -6239,9 +8700,11 @@
     });
     // 每秒巡检一次 location.search：导航角标带 ?view=follow 进入时切到关注视图
     setInterval(syncViewFromLocation, 1000);
-    // 相对时间每分钟自刷新
+    // 相对时间每分钟自刷新（走 statusText：刷新中/结果后缀也由它统一出口，
+    // 直接写 relTime 会把「+3 / 2 个失败」抹掉）
     setInterval(function () {
-      if (_dp.refs.updated) _dp.refs.updated.textContent = relTime(_dp.fetchedAt);
+      if (_dp.refs.updated) _dp.refs.updated.textContent = statusText();
+      syncSubTime();
     }, 60000);
   }
 
@@ -6251,3 +8714,4 @@
     init();
   }
 })();
+

@@ -7,6 +7,15 @@
 
 export const CHANGES = [
   {
+    v: "3.151.0",
+    date: "2026-12-03",
+    items: [
+      ["ui", "Discover → Overview has stashDiscover 2.9.7 by ufousox007: a tag filter, a release-date range with a calendar, a gender preference, a “Popular” ranking under Trending, scenes you own without the box ID are recognised by title, and many fixes.", "「发现 → 概览」升级到 ufousox007 的 stashDiscover 2.9.7：标签筛选、带日历的发行时间范围、性别偏好、「趋势」下的累计热度、按标题认出库里已有的场景，以及大量修复。", "discover::.ssd-dp-toolbar"],
+      ["ui", "Your follow list, ignore list, gender preference, read marks and Discover settings are now the same on all your devices (kept next to your Stash). Use “Reload plugins” in Stash after updating.", "关注名单、忽略名单、性别偏好、已读记录和发现页设置现在在所有设备间同步（保存在 Stash 旁）。更新后请在 Stash 中点击「重新加载插件」。"],
+      ["ui", "Torrent search and downloads: a push sends the .torrent file when it can be fetched safely, qBittorrent accepts an API key (qbt_…) as password, Motrix takes .torrent files, and a torrent that is already there is said so.", "资源搜索与下载：能安全获取时推送 .torrent 文件；qBittorrent 密码处可填 API 密钥（qbt_…）；Motrix 支持 .torrent；已存在的种子会提示。"],
+    ],
+  },
+  {
     v: "3.150.1",
     date: "2026-12-03",
     items: [
