@@ -114,14 +114,14 @@ export const SECTIONS = [
     { k: "tgroup", id: "dropdownCreate", title: "Disable dropdown create", hint: "Remove the ability to create new objects from the dropdown selectors.", f: [["interface.disableDropdownCreate.performer", "Performers"], ["interface.disableDropdownCreate.studio", "Studios"], ["interface.disableDropdownCreate.tag", "Tags"], ["interface.disableDropdownCreate.movie", "Groups"], ["interface.disableDropdownCreate.gallery", "Galleries"]] },
     { k: "number", id: "maxOptionsShown", title: "Maximum number of items to show in select dropdowns", src: U("maxOptionsShown", 200), min: 1, max: 5000 },
   ] },
-  { id: "privacy", alias: "nsfw sfw blur hide hidden", group: "browse", title: "Privacy and hiding", intro: "Blur pictures, hide folders from every page.", items: [
+  { id: "privacy", alias: "nsfw sfw blur hide hidden", group: "browse", title: "Privacy and hiding", intro: "Blur pictures, hide folders from every page or from the pages you choose.", items: [ // (the places)
     { k: "switch", id: "nsfw", title: "NSFW mode", hint: "Blurs all pictures and hover previews – also with the eye button at the top of the menu on the left.", src: L("nsfw", false) },
     { k: "select", id: "nsfwScope", title: "NSFW mode: what is blurred", hint: "Thumbnails and previews – or also the player and the image viewer.", src: L("nsfwScope", "cards"), options: [["cards", "Thumbnails and previews"], ["all", "Everything, also player and viewer"]] },
     { k: "range", id: "nsfwBlur", title: "NSFW mode: blur strength", src: L("nsfwBlur", 18), min: 6, max: 40, step: 2 },
     { k: "switch", id: "nsfwHover", title: "NSFW mode: clear while the mouse is on it", hint: "A thumbnail shows sharp as long as you point at it.", src: L("nsfwHover", false) },
     { k: "block", id: "nsfwtags", block: "nsfwtags", title: "NSFW mode: never blur these tags", hint: "Scenes, images and galleries with one of these tags stay sharp (thumbnails and, with “Everything”, the player and viewer). Applies to lists the next time they load." },
     { k: "heading", title: "Hidden folders" },
-    { k: "block", id: "hidden", block: "hidden", title: "Hidden folders", hint: "What lies in a hidden folder shows up on no page – only when you open the folder itself. Hide a folder on its page (Folders → open it → “Hide this folder”). Numbers such as the scene count of a performer or tag may still include it." },
+    { k: "block", id: "hidden", block: "hidden", title: "Hidden folders", hint: "What lies in a hidden folder doesn't show up on the pages you chose for it (all of them, unless you picked some) – it always shows when you open the folder itself. Hide a folder on its page (Folders → open it → “Hide this folder”), where you can also change the places. Numbers such as the scene count of a performer or tag may still include it." }, // (the places)
     { k: "block", id: "hidenames", block: "hidenames", title: "Show hidden folders on the Folders page", hint: "Off: the hidden folders aren't listed anywhere – open one from the list above." },
   ], classic: ["interface.sfwContentMode"] },
   { id: "large", group: "browse", title: "Large libraries", intro: "Keeps Stash UI fast when the library has tens of thousands of files.", items: [

@@ -1992,7 +1992,7 @@ def box_scenes(stash, args):
     page = max(1, int(args.get("page") or 1))
     text = str(args.get("text") or "").strip()[:200]  # Discover: a free text search instead of one performer's scenes
     sort = str(args.get("sort") or "DATE").upper()
-    if sort not in ("DATE", "TRENDING", "TITLE", "CREATED_AT", "UPDATED_AT"):
+    if sort not in ("DATE", "TRENDING", "POPULARITY", "TITLE", "CREATED_AT", "UPDATED_AT"):
         sort = "DATE"
     direction = "ASC" if str(args.get("direction") or "").upper() == "ASC" else "DESC"
     per_page = max(5, min(100, int(args.get("per_page") or 100)))
@@ -2016,10 +2016,17 @@ def box_scenes(stash, args):
     # first with the cover pictures, details and tags, then only the pictures, then without in case this stash-box doesn't know them
     extras = [" images { url width height } details tags { name }", " images { url width height }", ""]
     fields = [f + ex for ex in extras for f in base_f]
+    # with the performers' genders first (Discover's torrent search uses the woman's name); a box without the field gets the rest
+    fields = [fields[0].replace("performer { id name }", "performer { id name gender }")] + fields
     since = str(args.get("since") or "").strip()  # Discover: only scenes released after this day (YYYY-MM-DD)
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", since):
         since = ""
     only_perf = [str(x)[:64] for x in (args.get("performers_in") or []) if x][:400]  # Discover: scenes with one of these (box) performers
+    # Discover > Search by the box's tags (ids), INCLUDES / INCLUDES_ALL / EXCLUDES (one criterion per question)
+    tags_in = [str(x)[:64] for x in (args.get("tags_in") or []) if x][:50]
+    tags_mod = str(args.get("tags_mod") or "INCLUDES").upper()
+    if tags_mod not in ("INCLUDES", "INCLUDES_ALL", "EXCLUDES"):
+        tags_mod = "INCLUDES"
     plain = bool(args.get("_plain"))
     last = None
     empty = None
@@ -2033,6 +2040,8 @@ def box_scenes(stash, args):
                 inp["performers"] = {"value": only_perf, "modifier": "INCLUDES"}
             if since and not plain:
                 inp["date"] = {"value": since, "modifier": "GREATER_THAN"}
+            if tags_in and not plain:
+                inp["tags"] = {"value": tags_in, "modifier": tags_mod}
             if text:
                 inp["title" if args.get("_title") else "text"] = text
             if ordered:
@@ -2049,7 +2058,7 @@ def box_scenes(stash, args):
                     raise RuntimeError(f"{box.get('name') or endpoint}: HTTP {e.code}")
             if d.get("errors"):
                 last = "; ".join(str(x.get("message", "")) for x in d["errors"])
-                if (since or only_perf) and not plain and re.search(r"SceneQueryInput|DateCriterion|\"date\"", last):
+                if (since or only_perf or tags_in) and not plain and re.search(r"SceneQueryInput|DateCriterion|MultiIDCriterion|\"date\"|\"tags\"", last):
                     return box_scenes(stash, dict(args, _plain=True))  # this box doesn't know the date / performer criteria
                 continue  # another field set / without the sort
             q = (d.get("data") or {}).get("queryScenes") or {}
@@ -2063,11 +2072,13 @@ def box_scenes(stash, args):
                     "studio": (x.get("studio") or {}).get("name") or "",
                     "performers": [((q2 or {}).get("performer") or {}).get("name") or "" for q2 in (x.get("performers") or [])],
                     "performer_ids": [str(((q2 or {}).get("performer") or {}).get("id") or "") for q2 in (x.get("performers") or [])],
+                    "performer_genders": [str(((q2 or {}).get("performer") or {}).get("gender") or "") for q2 in (x.get("performers") or [])],
                     "tags": [str((g or {}).get("name") or "") for g in (x.get("tags") or []) if g][:30],
                     "details": str(x.get("details") or "")[:3000],
                     "image": cover_of(x.get("images")),
                 })
-            res = {"count": q.get("count") or 0, "page": page, "scenes": out, "name": box.get("name") or "", "client": plain and bool(since or only_perf)}
+            res = {"count": q.get("count") or 0, "page": page, "scenes": out, "name": box.get("name") or "", "client": plain and bool(since or only_perf),
+                   "client_tags": plain and bool(tags_in)}
             if not out and res["count"] and variant != "minimal":
                 # says it has scenes but sent none: maybe the sort or the page size is the problem – try plainer questions
                 res["debug"] = json.dumps(d, ensure_ascii=False)[:400]
@@ -2080,8 +2091,8 @@ def box_scenes(stash, args):
             return empty  # answered without an error, just with no scenes: other field names won't change that
     if text and not args.get("_title"):
         return box_scenes(stash, dict(args, _title=True))  # a stash-box without the `text` search: try the title filter
-    if (since or only_perf) and not plain:
-        return box_scenes(stash, dict(args, _plain=True))  # a stash-box without the date / performer criteria: the page filters instead
+    if (since or only_perf or tags_in) and not plain:
+        return box_scenes(stash, dict(args, _plain=True))  # a stash-box without the date / performer / tag criteria: the page filters instead
     raise RuntimeError(f"{box.get('name') or endpoint}: {last or 'no answer'}")
 
 
@@ -2273,12 +2284,55 @@ def ssd_torznab(xml_text):
 SSD_SEARCH_LIMIT = 200  # stashDiscover 2.5.5: the answer is no longer squeezed through the Stash log, so more fit
 
 
-def ssd_search(stash, args):
-    """Jackett (Torznab) search for a scene – the "Search Resources" button of the Discover scene window."""
-    query = str(args.get("query") or "").strip()
-    if not query:
-        raise ValueError("No search query provided.")
-    cfg = ssd_settings(stash)
+def ssd_prowlarr(cfg):
+    """Prowlarr's address and API key from Discover → Settings ("" when not set)."""
+    return str(cfg.get("prowlarrUrl") or "").strip().rstrip("/"), str(cfg.get("prowlarrApiKey") or "").strip()
+
+
+def ssd_prowlarr_search(cfg, query):
+    """One Prowlarr search over all its indexers (GET /api/v1/search), shaped like the Jackett results.
+    Torrent results only; a release Prowlarr marks freeleech gets "free": true."""
+    url, key = ssd_prowlarr(cfg)
+    if not url or not key:
+        raise ValueError("Prowlarr not configured. Set the Prowlarr URL and API key in Discover → Settings.")
+    if not re.match(r"^https?://", url, re.I):
+        raise ValueError("The Prowlarr URL has to start with http:// or https://")
+    try:
+        wait = max(10, min(600, int(str(cfg.get("jackettTimeout") or "120").strip())))
+    except ValueError:
+        wait = 120
+    full = f"{url}/api/v1/search?query={urllib.parse.quote(query)}&type=search&limit=100&offset=0"
+    status, body, _ = ssd_http(full, headers={"X-Api-Key": key, "Accept": "application/json"}, timeout=wait)
+    if status != 200:
+        raise RuntimeError(f"Prowlarr request failed (HTTP {status}): {body[:200]}")
+    try:
+        items = json.loads(body)
+    except ValueError:
+        raise RuntimeError("Prowlarr answered with something that isn't JSON (check the URL)")
+    out = []
+    for r in items if isinstance(items, list) else []:
+        if not isinstance(r, dict) or str(r.get("protocol") or "torrent").lower() != "torrent":
+            continue
+        magnet = str(r.get("magnetUrl") or "")
+        guid = str(r.get("guid") or "")
+        if not magnet and guid.startswith("magnet:"):
+            magnet = guid
+        try:
+            size = int(r.get("size") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        flags = [str(x).lower() for x in (r.get("indexerFlags") or [])]
+        seeders, leechers = r.get("seeders"), r.get("leechers")
+        out.append({"title": str(r.get("title") or "").strip(), "magnet": magnet, "link": str(r.get("downloadUrl") or r.get("infoUrl") or guid),
+                    "size": size, "size_human": ssd_human_size(size),
+                    "seeders": seeders if isinstance(seeders, int) else -1, "leechers": leechers if isinstance(leechers, int) else -1,
+                    "pub_date": str(r.get("publishDate") or ""), "tracker": str(r.get("indexer") or ""), "free": "freeleech" in flags,
+                    "source": "prowlarr"})
+    return out
+
+
+def ssd_jackett_search(cfg, query):
+    """Jackett (Torznab) search, all indexers (the original search, unchanged apart from being its own function)."""
     url = str(cfg.get("jackettUrl") or "").strip().rstrip("/")
     key = str(cfg.get("jackettApiKey") or "").strip()
     if not url or not key:
@@ -2295,10 +2349,101 @@ def ssd_search(stash, args):
     status, body, _ = ssd_http(full, timeout=wait)
     if status != 200:
         raise RuntimeError(f"Jackett request failed (HTTP {status}): {body[:200]}")
-    results = ssd_torznab(body)
+    return ssd_torznab(body)
+
+
+def ssd_search(stash, args):
+    """The "Search Resources" button of the Discover scene window and the Find panel. The source is a setting
+    (searchSource): Jackett (default), Prowlarr, or both at once (results merged; a failing one is named in "warnings")."""
+    query = str(args.get("query") or "").strip()
+    if not query:
+        raise ValueError("No search query provided.")
+    cfg = ssd_settings(stash)
+    source = str(cfg.get("searchSource") or "jackett").strip().lower()
+    if source not in ("jackett", "prowlarr", "both"):
+        source = "jackett"
+    jobs = {"jackett": ssd_jackett_search, "prowlarr": ssd_prowlarr_search}
+    names = ["jackett", "prowlarr"] if source == "both" else [source]
+    found, errors = {}, {}
+
+    def one(name):
+        try:
+            found[name] = jobs[name](cfg, query)
+        except Exception as e:  # noqa: BLE001
+            errors[name] = str(e)
+    if len(names) == 1:
+        one(names[0])
+    else:
+        import threading
+        threads = [threading.Thread(target=one, args=(n,)) for n in names]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+    if not found:
+        raise RuntimeError(" · ".join(errors.values()) or "no answer")
+    results, seen = [], set()
+    for name in names:
+        for r in found.get(name, []):
+            m = re.search(r"btih:([A-Za-z0-9]+)", r.get("magnet") or "")
+            k = ("h", m.group(1).lower()) if m else ("t", (r.get("title") or "").lower(), r.get("size") or 0)
+            if k in seen:
+                continue  # the same release from both
+            seen.add(k)
+            results.append(r)
+    results.sort(key=lambda r: (bool(r["magnet"]), r["seeders"]), reverse=True)  # magnets first, then by seeders
     shown = results[:SSD_SEARCH_LIMIT]
-    # count is everything Jackett found, "shown" what is sent on – the page says so when the list is cut
-    return {"mode": "search", "query": query, "count": len(results), "shown": len(shown), "truncated": len(results) > SSD_SEARCH_LIMIT, "results": shown}
+    # count is everything found, "shown" what is sent on – the page says so when the list is cut
+    out = {"mode": "search", "query": query, "count": len(results), "shown": len(shown), "truncated": len(results) > SSD_SEARCH_LIMIT,
+           "results": shown, "source": source}
+    if errors:
+        out["warnings"] = [f"{n.capitalize()}: {e}" for n, e in errors.items()]
+    return out
+
+
+def ssd_test_prowlarr(cfg, source):
+    """Prowlarr in the connection test (version and torrent indexers); optional unless the search uses it."""
+    item = {"key": "prowlarr", "label": "Prowlarr", "ok": False, "detail": "", "hint": ""}
+    url, key = ssd_prowlarr(cfg)
+    if not url or not key:
+        if source in ("prowlarr", "both"):
+            item["detail"] = "URL or API key is missing"
+            item["hint"] = "Prowlarr: Settings, General, API Key. URL like https://your-host/prowlarr"
+        else:
+            item.update(state="skip", detail="Not set up (optional)", hint="Set it and Torrent search to Prowlarr or Both to search all its indexers")
+        return item
+    if not re.match(r"^https?://", url, re.I):
+        item["detail"] = "The URL has to start with http:// or https://"
+        return item
+    host = urllib.parse.urlparse(url).netloc
+    hdr = {"X-Api-Key": key, "Accept": "application/json"}
+    status, body, _ = ssd_http(url + "/api/v1/system/status", headers=hdr, timeout=15)
+    if status in (401, 403):
+        item["detail"] = f"API key rejected (HTTP {status})"
+        item["hint"] = "Use the API key from Prowlarr: Settings, General"
+        return item
+    if status == 0:
+        item["detail"] = f"Can't reach {host}"
+        item["hint"] = body[:150]
+        return item
+    try:
+        ver = str((json.loads(body) or {}).get("version") or "")
+    except (ValueError, AttributeError):
+        ver = ""
+    if status != 200 or not ver:
+        item["detail"] = f"HTTP {status}, not Prowlarr's API"
+        item["hint"] = "The URL is the Prowlarr page address, without /api"
+        return item
+    item["ok"] = True
+    st2, body2, _ = ssd_http(url + "/api/v1/indexer", headers=hdr, timeout=15)
+    n = None
+    if st2 == 200:
+        try:
+            n = len([x for x in json.loads(body2) or [] if isinstance(x, dict) and x.get("enable") and str(x.get("protocol") or "torrent").lower() == "torrent"])
+        except (ValueError, TypeError):
+            n = None
+    item["detail"] = f"{host} · Prowlarr {ver}" + (f" · {n} torrent indexers" if n is not None else "")
+    if source == "jackett":
+        item["hint"] = "Not used yet: set Torrent search to Prowlarr or Both"
+    return item
 
 
 def ssd_test(stash, args):
@@ -2311,7 +2456,10 @@ def ssd_test(stash, args):
     jack = {"key": "jackett", "label": "Jackett", "ok": False, "detail": "", "hint": ""}
     url = str(cfg.get("jackettUrl") or "").strip().rstrip("/")
     key = str(cfg.get("jackettApiKey") or "").strip()
-    if not url or not key:
+    source = str(cfg.get("searchSource") or "jackett").strip().lower()  # Jackett is optional when Prowlarr searches
+    if (not url or not key) and source == "prowlarr":
+        jack.update(state="skip", detail="Not set up (Torrent search uses Prowlarr)")
+    elif not url or not key:
         jack["detail"] = "URL or API key is missing"
     elif not re.match(r"^https?://", url, re.I):
         jack["detail"] = "The URL has to start with http:// or https://"
@@ -2340,6 +2488,7 @@ def ssd_test(stash, args):
             jack["detail"] = f"HTTP {status}"
             jack["hint"] = body[:150]
     items.append(jack)
+    items.append(ssd_test_prowlarr(cfg, source))
 
     items.append(ssd_test_downloader(cfg))
     items.append(ssd_test_whisparr(cfg))
@@ -2410,8 +2559,8 @@ def ssd_downloader(cfg):
 
 
 # Results that carry only a .torrent link (some trackers through Jackett) are fetched here, on the computer Stash runs on, and
-# handed to qBittorrent as a file. The link comes from a search result, so it is not trusted: only http(s), only Jackett itself or an
-# address on the public internet (checked again after every redirect – never file:// or another machine of the home network), at
+# handed to qBittorrent as a file. The link comes from a search result, so it is not trusted: only http(s), only your Jackett or
+# Prowlarr itself or an address on the public internet (checked again after every redirect – never file:// or another machine of the home network), at
 # most 10 MB, and nothing of what comes back reaches the page.
 SSD_TORRENT_MAX = 10 * 1024 * 1024
 SSD_LOOPBACK = ("localhost", "127.0.0.1", "::1")
@@ -2422,13 +2571,17 @@ class SsdNoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def ssd_torrent_url_ok(url, jackett):
+def ssd_torrent_url_ok(url, own):
+    """own: the search addresses typed into the settings (Jackett, Prowlarr) – a string or a list of them."""
     try:
-        p, j = urllib.parse.urlparse(url), urllib.parse.urlparse(jackett)
+        p = urllib.parse.urlparse(url)
         if p.scheme.lower() not in ("http", "https") or not p.hostname:
             return False
         port = p.port or (443 if p.scheme.lower() == "https" else 80)
-        if j.hostname:
+        for addr in ([own] if isinstance(own, str) else own):
+            j = urllib.parse.urlparse(addr or "")
+            if not j.hostname:
+                continue
             jport = j.port or (443 if j.scheme.lower() == "https" else 80)
             same = p.hostname == j.hostname or (p.hostname in SSD_LOOPBACK and j.hostname in SSD_LOOPBACK)
             if same and port == jport:
@@ -2439,13 +2592,13 @@ def ssd_torrent_url_ok(url, jackett):
         return False
 
 
-def ssd_fetch_torrent(link, jackett, timeout=30):
+def ssd_fetch_torrent(link, own, timeout=30):
     """(magnet, data): a .torrent link ends in a magnet (Jackett redirects some sites to one) or in the file's bytes."""
     opener = urllib.request.build_opener(SsdNoRedirect)
     url = link
     for _ in range(6):
-        if not ssd_torrent_url_ok(url, jackett):
-            raise ValueError("This .torrent link isn't fetched: it points neither at your Jackett nor at a public web address.")
+        if not ssd_torrent_url_ok(url, own):
+            raise ValueError("This .torrent link isn't fetched: it points neither at your Jackett or Prowlarr nor at a public web address.")
         try:
             with opener.open(urllib.request.Request(url, headers={"User-Agent": "Stash-UI-plugin"}), timeout=timeout) as resp:
                 data = resp.read(SSD_TORRENT_MAX + 1)
@@ -2588,7 +2741,7 @@ def ssd_push(stash, args):
         if link.startswith("magnet:"):
             magnet = link
         else:
-            magnet, torrent = ssd_fetch_torrent(link, str(cfg.get("jackettUrl") or "").strip())
+            magnet, torrent = ssd_fetch_torrent(link, [str(cfg.get("jackettUrl") or "").strip(), ssd_prowlarr(cfg)[0]])
     kind, base = ssd_downloader(cfg)
     if not base:
         raise ValueError("Downloader URL not configured.")

@@ -19,16 +19,18 @@ import { loadStashFilters, stashFilter } from "../stashfilters.js";
 import { hasSources, extendPage, mountSlots, registerList } from "../ext.js";
 import { getDef, defButton } from "../defsort.js";
 import { capsNow } from "../caps.js";
+import { MIX_KINDS, MIX_SORTS, mixPager } from "../mixlist.js"; // the "Both" tab
 import { openAdvFilter, parseAdv, advStr, advCount, andInto } from "../advfilter.js";
 
-export const KIND_NAME = { scene: ["Scene", "Scenes"], image: ["Image", "Images"], gallery: ["Gallery", "Galleries"] };
+export const KIND_NAME = { scene: ["Scene", "Scenes"], image: ["Image", "Images"], gallery: ["Gallery", "Galleries"], both: ["Both", "Both"] }; // (both)
 // Unit words for counts ("12 scenes") – separate from the titles above, other languages need that
-export const KIND_UNIT = { scene: ["scene", "scenes"], image: ["image", "images"], gallery: ["gallery", "galleries"] };
+export const KIND_UNIT = { scene: ["scene", "scenes"], image: ["image", "images"], gallery: ["gallery", "galleries"], both: ["item", "items"] }; // (both)
 
 const SORTS = {
   scene: [["created_at", "Recently added"], ["date", "Date"], ["last_played_at", "Last watched"], ["play_count", "Most watched"], ["rating", "Rating"], ["duration", "Duration"], ["framerate", "Frame rate"], ["title", "Title"], ["filesize", "File size"], ["path", "Path"], ["random", "Random"]],
   image: [["created_at", "Recently added"], ["date", "Date"], ["rating", "Rating"], ["o_counter", "O counter"], ["title", "Title"], ["filesize", "File size"], ["path", "Path"], ["random", "Random"]],
   gallery: [["created_at", "Recently added"], ["date", "Date"], ["rating", "Rating"], ["images_count", "Image count"], ["title", "Title"], ["path", "Path"], ["random", "Random"]],
+  both: MIX_SORTS, // the sorts scenes and images share
 };
 
 // Read the filter state from the URL
@@ -59,6 +61,7 @@ function readState(q, kind, defaults) {
 
 // Build the Stash filter. base: the page's restriction (folder, tag, gallery). (Shared with the playlists.)
 const buildFilter = (kind, st, base) => filterOf(kind, st, app.favId, base);
+let dropBar = null; // the shrinking toolbar's watchers of the last list page (one page at a time)
 
 export function mediaBrowser(host, opts) {
   // opts: { kinds, query, base(kind) → { filter, tagId }, defaults, counts: {kind: n}, onCount(kind, n), persist }
@@ -83,15 +86,29 @@ export function mediaBrowser(host, opts) {
     return f;
   };
   let filterOpen = !!(st.tags.length || st.xtags.length || st.perfs.length || st.studios.length || st.rating || st.fav || st.played || st.ori || st.res || st.len || st.ia || st.tier.length || st.crit || st.adv);
+  let unfloat = null; // stops the floating Filter panel following the toolbar
   const rowH = () => store.get("rowHeight", 250);
+  // the "Both" tab – scenes and images in one list, merged in the chosen order (mixlist.js);
+  // each kind gets its own filter, the actions work on each kind's part of the selection
+  const mixed = () => kind === "both";
+  let mixNow = null; // (the merged list on screen: each kind's total, for the viewer's counter)
+  const subFilter = (k) => bf(k, st, opts.base ? opts.base(k) : null);
+  const mixFetch = (find) => (k, page, per) => findItems(k, Object.assign({}, find, { page, per_page: per }), subFilter(k));
+  const byKind = (pieces) => {
+    if (!mixed()) return new Map([[kind, pieces]]);
+    const m = new Map();
+    pieces.forEach((p) => (m.get(p.kind) || m.set(p.kind, []).get(p.kind)).push(p));
+    return m;
+  };
 
   host.innerHTML = `
     <div class="kb-browser">
       <div class="kb-toolbar">
-        ${kinds.length > 1 ? `<div class="kb-seg kb-kinds" role="tablist">${kinds.map((k) => `<button role="tab" data-kind="${k}">${t(KIND_NAME[k][1])} <span data-kcount="${k}"></span></button>`).join("")}</div>` : ""}
+        ${kinds.length > 1 ? `<div class="kb-seg kb-kinds" role="tablist">${kinds.map((k) => `<button role="tab" data-kind="${k}"${k === "both" ? ` title="${esc(t("Videos and pictures in one list"))}"` : ""}>${t(KIND_NAME[k][1])} <span data-kcount="${k}"></span></button>`).join("")}</div>` : ""}
         ${opts.search === false ? "" : `<label class="kb-search">${icon("search")}<input class="kb-field" type="search" data-q placeholder="${t("Search this view")}" value="${esc(st.q)}"></label>`}
         <select class="kb-field" data-sort aria-label="${t("Sort order")}"></select>
         <button class="kb-btn is-icon" data-dir title="${t("Reverse direction")}" aria-label="${t("Reverse direction")}"></button>
+        <button type="button" class="kb-btn" data-shuffle hidden title="${t("A new random order (the one you have stays when you come back to this page)")}">${icon("shuffle")}<span>${t("Shuffle")}</span></button>
         <button class="kb-btn" data-filter>${icon("filter")}<span>${t("Filter")}</span></button>
         <span class="kb-xtool" data-xtool></span>
         <span class="kb-spacer"></span>
@@ -104,6 +121,7 @@ export function mediaBrowser(host, opts) {
         ${opts.playlist ? `<button class="kb-btn" data-plsave title="${t("Keep these filters as a playlist – it always shows what matches them now")}">${icon("queue")}<span>${opts.query.pl ? t("Save playlist") : t("Save as playlist")}</span></button>` : ""}
         <button class="kb-btn" data-play title="${t("Play everything as a queue")}">${icon("play")}<span>${t("Play")}</span></button>
         <button class="kb-btn is-icon" data-select title="${t("Select")}" aria-label="${t("Select")}">${icon("select")}</button>
+        <button type="button" class="kb-btn is-icon kb-tbmore" data-tbmore title="${t("All tools")}" aria-label="${t("All tools")}">${icon("sliders")}</button>
       </div>
       <div class="kb-filters" data-filters hidden></div>
       <p class="kb-hint kb-sfnote" data-sfnote hidden></p>
@@ -113,6 +131,58 @@ export function mediaBrowser(host, opts) {
       <div data-hang></div>
     </div>`;
   const $ = (s) => host.querySelector(s);
+
+  // on a phone, the toolbar stuck at the top while scrolling shrinks to one row – search,
+  // Shuffle, Filter – and a button that opens all the tools again (until back at the top of the page)
+  (function compactBar() {
+    if (dropBar) dropBar();
+    const tb = $(".kb-toolbar");
+    if (!tb || !window.IntersectionObserver) return;
+    const narrow = matchMedia("(max-width: 700px)");
+    // the space the whole toolbar takes stays (in the mark above it), so nothing below moves when it shrinks
+    const mark = document.createElement("div");
+    mark.className = "kb-tb-mark";
+    tb.before(mark);
+    // a line right under the toolbar's own place (mark + toolbar keep one height, so it never moves): the bar shrinks
+    // once the whole toolbar has been scrolled past, when the space it leaves is already out of sight
+    const edge = document.createElement("div");
+    edge.className = "kb-tb-edge";
+    tb.after(edge);
+    let past = false;
+    const paint = () => {
+      if (!tb.isConnected) return drop();
+      const on = narrow.matches && past && !tb.classList.contains("is-expanded");
+      if (on === tb.classList.contains("is-compact")) return;
+      // the browser's scroll anchoring would move the page by the height the bar loses (near the top: to where the
+      // bar grows again, a loop) – it stays off while the bar and the mark swap that height
+      const root = document.documentElement;
+      root.style.overflowAnchor = "none";
+      const y = scrollY;
+      const h1 = tb.offsetHeight;
+      tb.classList.toggle("is-compact", on);
+      mark.style.height = on ? Math.max(0, h1 - tb.offsetHeight) + "px" : "";
+      if (Math.abs(scrollY - y) > 1) scrollTo(scrollX, y);
+      requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ""; }));
+    };
+    const io = new IntersectionObserver(([en]) => {
+      past = !en.isIntersecting && en.boundingClientRect.top < 0;
+      if (!past) tb.classList.remove("is-expanded");
+      paint();
+    });
+    const drop = () => {
+      io.disconnect();
+      if (narrow.removeEventListener) narrow.removeEventListener("change", paint);
+      if (dropBar === drop) dropBar = null;
+    };
+    dropBar = drop;
+    io.observe(edge);
+    if (narrow.addEventListener) narrow.addEventListener("change", paint);
+    tb.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-tbmore]")) return;
+      tb.classList.toggle("is-expanded");
+      paint();
+    });
+  })();
 
   // Places for extension plugins: a bar above the list, buttons in the toolbar (ctx follows kind, filters and count)
   let lastFilter = {};
@@ -147,7 +217,7 @@ export function mediaBrowser(host, opts) {
   // Sound in the hover previews: the same switch as on the home page and in Settings → Player and previews
   // Tiles (justified rows) or cards (picture with details) for scenes – kept in this browser
   const cardsOn = () => kind === "scene" && !!store.get("sceneCards", false);
-  // local patch (2026-11-15): a third way, the Wall of classic Stash (kept in this browser like the others)
+  // a third way, the Wall of classic Stash (kept in this browser like the others)
   const wallOn = () => kind === "scene" && !!store.get("sceneWall", false);
   const viewNow = () => (wallOn() ? "wall" : cardsOn() ? "cards" : "tiles");
   const paintView = () => {
@@ -162,7 +232,7 @@ export function mediaBrowser(host, opts) {
     const on = store.get("previewSound", true);
     b.innerHTML = `${icon(on ? "volume" : "mute")}<span>${on ? t("Sound on") : t("Muted")}</span>`;
     b.setAttribute("aria-pressed", !on);
-    b.hidden = kind !== "scene";
+    b.hidden = kind !== "scene" && !mixed(); // (the Both tab has previews too)
   };
 
   const paintAuto = () => {
@@ -172,8 +242,8 @@ export function mediaBrowser(host, opts) {
     b.innerHTML = `${icon("play")}<span>${t("Autoplay")}</span>`;
     b.setAttribute("aria-pressed", on);
     b.classList.toggle("is-on", on);
-    b.hidden = kind !== "scene" || wallOn(); // (local patch: the wall plays by itself)
-    // local patch: the wall's "N playing" in its place
+    b.hidden = (kind !== "scene" && !mixed()) || wallOn(); // (the wall plays by itself; the Both tab has previews too)
+    // the wall's "N playing" in its place
     const w = $("[data-wallplay]");
     if (w) {
       w.hidden = !wallOn();
@@ -189,7 +259,7 @@ export function mediaBrowser(host, opts) {
     const sortSel = $("[data-sort]");
     // Stash 0.32: galleries and images can be sorted by the age of their performers
     const cn = capsNow();
-    const newer = cn && cn.v32 && kind !== "scene" ? [["performer_age", "Performer age"]] : [];
+    const newer = cn && cn.v32 && kind !== "scene" && !mixed() ? [["performer_age", "Performer age"]] : []; // (not for both)
     const sorts = SORTS[kind].concat(newer, (opts.extraSorts && opts.extraSorts[kind]) || []);
     sortSel.innerHTML = sorts.map(([k, name]) => `<option value="${k}">${t(name)}</option>`).join("");
     sortSel.value = sorts.some(([k]) => k === st.sort) ? st.sort : sorts[0][0];
@@ -210,6 +280,7 @@ export function mediaBrowser(host, opts) {
     defPaint();
     $("[data-dir]").innerHTML = st.dir === "ASC" ? "↑" : "↓";
     $("[data-dir]").hidden = st.sort === "random";
+    $("[data-shuffle]").hidden = st.sort !== "random"; // Random keeps its order; this makes a new one
     $("[data-filter]").classList.toggle("is-on", filterOpen);
     $("[data-play]").hidden = kind === "gallery";
     paintMute();
@@ -241,9 +312,9 @@ export function mediaBrowser(host, opts) {
       ${kind !== "gallery" ? `<label class="kb-lab">${t("Format")}
         <select class="kb-field" data-f="ori"><option value="">${t("any")}</option><option value="PORTRAIT">${t("Portrait")}</option><option value="LANDSCAPE">${t("Landscape")}</option><option value="SQUARE">${t("Square")}</option></select></label>` : ""}
       ${critKinds(kind) ? `<div class="kb-lab kb-critfilter" data-cf hidden><span>${t("Detailed")}</span><button type="button" class="kb-btn" data-critopen>${icon("sliders")}<span data-crittext>${st.crit ? esc(critText(parseCrit(st.crit))) : t("Criteria …")}</span></button></div>` : ""}
-      ${kind !== "gallery" ? `<div class="kb-lab kb-tierfilter" data-tf hidden><span>${t("Tier")}</span><span class="kb-seg kb-tierchips">${TIERS.map((x) => `<button type="button" data-tier="${x.k}" class="${st.tier.includes(x.k) ? "is-on" : ""}" style="--tc:${x.color}">${x.k}</button>`).join("")}</span></div>` : ""}
+      ${kind !== "gallery" && !mixed() ? `<div class="kb-lab kb-tierfilter" data-tf hidden><span>${t("Tier")}</span><span class="kb-seg kb-tierchips">${TIERS.map((x) => `<button type="button" data-tier="${x.k}" class="${st.tier.includes(x.k) ? "is-on" : ""}" style="--tc:${x.color}">${x.k}</button>`).join("")}</span></div>` : ""}
       <label class="kb-check"><input type="checkbox" data-f="fav"${st.fav ? " checked" : ""}>${t("Favorites only")}</label>
-      <button type="button" class="kb-btn${st.adv ? " is-on" : ""}" data-advopen title="${t('Any field of Stash: title, path, dates, counts, codec …')}">${icon("sliders")}<span>${st.adv ? t("Advanced ({n})", { n: advCount(kind, st.adv) }) : t("Advanced …")}</span></button>
+      ${mixed() ? "" : `<button type="button" class="kb-btn${st.adv ? " is-on" : ""}" data-advopen title="${t('Any field of Stash: title, path, dates, counts, codec …')}">${icon("sliders")}<span>${st.adv ? t("Advanced ({n})", { n: advCount(kind, st.adv) }) : t("Advanced …")}</span></button>`}
       <button class="kb-btn is-ghost" data-clear>${t("Reset")}</button>`;
     box.querySelectorAll("select[data-f]").forEach((s) => (s.value = st[s.dataset.f] || (s.dataset.f === "rating" ? "0" : "")));
     // the tier filter only shows when there are tiers (Versus has been played)
@@ -396,9 +467,15 @@ export function mediaBrowser(host, opts) {
     if (hang) hang.destroy();
     exitSelect();
     const base = opts.base ? opts.base(kind) : null;
-    if (st.sort === "random" && !st.seed) st.seed = seed().replace("random_", "");
-    const filter = bf(kind, st, base);
+    if (st.sort === "random" && !st.seed) {
+      st.seed = seed().replace("random_", "");
+      // the order goes into the address too, so the page built again (Back to it, a reload)
+      // shows the same random order – and Back's scroll memory lands on the same scenes – instead of a new shuffle
+      persistQuery();
+    }
+    const filter = mixed() ? {} : bf(kind, st, base); // (the Both tab filters each kind on its own)
     const sort = st.sort === "random" ? "random_" + st.seed : st.sort;
+    let mixP = null; // (the Both tab's merged list)
     $("[data-result]").textContent = "";
     $("[data-empty]").innerHTML = "";
     lastFilter = filter;
@@ -424,9 +501,15 @@ export function mediaBrowser(host, opts) {
       rowHeight: rowH(),
       zipper: true,
       cards: cardsOn,
-      wall: wallOn, // local patch
+      wall: wallOn,
       fetchPage: async (page) => {
         await ensureTiers(); // (the badge on the cards, and the tier filter)
+        if (mixed()) {
+          // the Both tab – page after page of the two lists merged
+          if (page === 1 || !mixP) mixNow = mixP = mixPager({ fetch: mixFetch({ q: st.q || undefined, sort, direction: st.dir }), sort: st.sort, dir: st.dir, seed: st.seed });
+          const got = await mixP.next(60);
+          return { count: mixP.count || 0, pieces: got.map((g) => toPiece(g.kind, g.raw, app.favId)) };
+        }
         const ids = await restrictIds(kind, st); // tier and detailed-rating filters (and "sorted by a criterion": those that have it)
         if (String(st.sort).startsWith("crit:")) {
           // Stash can't sort by a criterion: the ids of everything that matches come once (just ids), are ordered here,
@@ -466,8 +549,8 @@ export function mediaBrowser(host, opts) {
   if (kinds.length > 1) {
     kinds.forEach(async (k) => {
       try {
-        const base = opts.base ? opts.base(k) : null;
-        const r = await findItems(k, { per_page: 0 }, buildFilter(k, readState({}, k), base));
+        const cnt = (k2) => findItems(k2, { per_page: 0 }, buildFilter(k2, readState({}, k2), opts.base ? opts.base(k2) : null)).then((x) => x.count);
+        const r = { count: k === "both" ? (await Promise.all(MIX_KINDS.map(cnt))).reduce((a, b) => a + b, 0) : await cnt(k) }; // (both)
         const kc = host.querySelector(`[data-kcount="${k}"]`);
         if (kc && k !== kind) kc.textContent = fmtNum(r.count);
         opts.onCount && opts.onCount(k, r.count);
@@ -477,6 +560,7 @@ export function mediaBrowser(host, opts) {
 
   function openPiece(p, i, h) {
     app.context = { kind: p.kind, pieces: h.pieces, index: i, hang: h };
+    if (mixed() && mixNow && mixNow.counts) app.context.kindCount = mixNow.counts; // (the Both tab)
     if (p.kind === "scene") go("scene/" + p.id);
     else if (p.kind === "image") go("image/" + p.id);
     else go("gallery/" + p.id);
@@ -524,12 +608,12 @@ export function mediaBrowser(host, opts) {
   }
   // After editing several items: only their cards are drawn again – the list stays where it is (a full reload would start
   // again at the top with the first page)
-  async function refreshItems(ids) {
+  async function refreshItems(ids, k = kind) {
     const h = hang;
     try {
-      const r = await findItems(kind, { per_page: Math.max(1, ids.length) }, {}, ids);
+      const r = await findItems(k, { per_page: Math.max(1, ids.length) }, {}, ids); // (k, the Both tab's kinds)
       if (h !== hang) return;
-      r.items.forEach((x) => h.update(toPiece(kind, x, app.favId)));
+      r.items.forEach((x) => h.update(toPiece(k, x, app.favId)));
       exitSelect();
     } catch (err) {
       load();
@@ -548,8 +632,11 @@ export function mediaBrowser(host, opts) {
           b.disabled = true;
           try {
             const base = opts.base ? opts.base(kind) : null;
-            const r = await findIds(kind, { q: st.q || undefined, per_page: -1 }, bf(kind, st, base), await restrictIds(kind, st));
-            hang.selectKeys(r.items.map((x) => kind + ":" + x.id));
+            const find = { q: st.q || undefined, per_page: -1 };
+            const r = mixed() // (the Both tab: both kinds)
+              ? { items: [].concat(...(await Promise.all(MIX_KINDS.map((k) => findIds(k, find, subFilter(k), null).then((x) => x.items.map((y) => ({ key: k + ":" + y.id }))))))) }
+              : await findIds(kind, find, bf(kind, st, base), await restrictIds(kind, st));
+            hang.selectKeys(r.items.map((x) => x.key || kind + ":" + x.id));
             toast(t("{n} selected", { n: fmtNum(r.items.length) }), "ok");
           } finally {
             b.disabled = false;
@@ -560,14 +647,14 @@ export function mediaBrowser(host, opts) {
         case "fav":
         case "unfav": {
           const on = b.dataset.b === "fav";
-          await setFavorite(kind, ids, on);
+          for (const [k, ps] of byKind(pieces)) await setFavorite(k, ps.map((p) => p.id), on); // (per kind)
           app.favId = await favoriteTagId(false);
           pieces.forEach((p) => hang.update(Object.assign({}, p, { fav: on })));
           toast(on ? t("{what} marked as favorite", { what: plural(ids.length, "item", "items") }) : t("Favorites removed"), "ok");
           return;
         }
         case "genprev":
-          await generatePreviews(kind, ids, { sceneIds: kind === "marker" ? pieces.map((p) => p.raw && p.raw.scene && p.raw.scene.id).filter(Boolean) : null });
+          for (const [k, ps] of byKind(pieces)) await generatePreviews(k, ps.map((p) => p.id), { sceneIds: k === "marker" ? ps.map((p) => p.raw && p.raw.scene && p.raw.scene.id).filter(Boolean) : null }); // (per kind)
           return exitSelect();
         case "queue": {
           const q = store.get("queue", []);
@@ -577,10 +664,15 @@ export function mediaBrowser(host, opts) {
           toast(t("{what} added to the queue", { what: plural(ids.length, "item", "items") }), "ok");
           return exitSelect();
         }
-        case "edit":
-          return openEditor(kind, pieces, {
-            onSaved: () => refreshItems(ids),
+        case "edit": {
+          // (the Both tab edits one kind at a time)
+          const g = byKind(pieces);
+          if (g.size > 1) return toast(t("Edit works on one kind at a time: select only videos or only pictures."), "error");
+          const k = [...g.keys()][0] || kind;
+          return openEditor(k, pieces, {
+            onSaved: () => refreshItems(ids, k),
           });
+        }
         case "perfimg": {
           // Stash 0.32 has "Set as performer image" on the performer's Images tab – here the picture goes through the photo cutter first
           const src = ((await gql(`query($id: ID!) { findImage(id: $id) { paths { image } } }`, { id: ids[0] })).findImage || {}).paths;
@@ -606,7 +698,7 @@ export function mediaBrowser(host, opts) {
             checkbox: t("Also delete the files from disk"),
           });
           if (!r.ok) return;
-          await destroyItems(kind, ids, r.checked);
+          for (const [k, ps] of byKind(pieces)) await destroyItems(k, ps.map((p) => p.id), r.checked); // (per kind)
           hang.remove(pieces.map((p) => p.kind + ":" + p.id));
           toast(t("{what} deleted", { what: plural(ids.length, "item", "items") }), "ok");
           return exitSelect();
@@ -633,7 +725,7 @@ export function mediaBrowser(host, opts) {
     const vw = e.target.closest("[data-view]");
     if (vw) {
       store.set("sceneCards", vw.dataset.view === "cards");
-      store.set("sceneWall", vw.dataset.view === "wall"); // local patch
+      store.set("sceneWall", vw.dataset.view === "wall");
       paintView();
       paintAuto();
       if (hang) hang.stopPreview();
@@ -658,9 +750,45 @@ export function mediaBrowser(host, opts) {
       renderTools();
       return apply();
     }
+    if (e.target.closest("[data-shuffle]")) {
+      st.seed = ""; // a new random order, from the top
+      scrollTo(0, 0);
+      return apply();
+    }
     if (e.target.closest("[data-filter]")) {
       filterOpen = !filterOpen;
-      return renderTools();
+      const y0 = scrollY;
+      renderTools();
+      // opened while scrolled down (the toolbar sticks, the panel's own place is far above): it
+      // floats right under the toolbar instead, over the list, and the list keeps its place; Filter closes it again
+      const box = $("[data-filters]");
+      const bar = host.querySelector(".kb-toolbar");
+      if (unfloat) unfloat();
+      box.classList.remove("is-float");
+      box.style.top = box.style.left = box.style.width = box.style.maxHeight = "";
+      if (filterOpen && bar && box.getBoundingClientRect().top < bar.getBoundingClientRect().bottom - 1) {
+        box.classList.add("is-float");
+        // under the toolbar, as wide as the list, no taller than the screen; it follows the toolbar (which moves down
+        // again near the top of the page, and changes height on a phone); gone with the page or when closed
+        const place = () => {
+          if (!box.isConnected || box.hidden || !box.classList.contains("is-float")) return unfloat && unfloat();
+          const top = Math.round(bar.getBoundingClientRect().bottom + 6);
+          const hr = host.getBoundingClientRect();
+          Object.assign(box.style, { top: top + "px", left: Math.round(hr.left) + "px", width: Math.round(hr.width) + "px", maxHeight: Math.max(160, innerHeight - top - 12) + "px" });
+        };
+        const ro = window.ResizeObserver ? new ResizeObserver(() => place()) : null;
+        unfloat = () => {
+          removeEventListener("scroll", place);
+          if (ro) ro.disconnect();
+          unfloat = null;
+        };
+        place();
+        // shown in its place for a moment, the browser kept the list in view by scrolling; floating, that goes back
+        if (Math.abs(scrollY - y0) > 1) scrollTo(0, y0);
+        addEventListener("scroll", place, { passive: true });
+        if (ro) ro.observe(bar);
+      }
+      return;
     }
     if (e.target.closest("[data-clear]") || e.target.closest("[data-clearall]")) {
       Object.assign(st, { q: "", tags: [], xtags: [], perfs: [], pany: false, studios: [], rating: 0, fav: false, played: "", ori: "", res: "", len: "", ia: "", tier: [], crit: "", adv: "" });
@@ -700,7 +828,7 @@ export function mediaBrowser(host, opts) {
     if (e.target.closest("[data-plsave]")) return savePlaylist();
   });
   host.addEventListener("change", (e) => {
-    // local patch: how many previews the wall plays at once (this browser)
+    // how many previews the wall plays at once (this browser)
     if (e.target.matches && e.target.matches("[data-wallplay]")) {
       store.set("wallPlay", Number(e.target.value));
       return hang && hang.autoPlay();
@@ -742,15 +870,25 @@ export function mediaBrowser(host, opts) {
       const sort = st.sort === "random" ? "random_" + (st.seed || seed().replace("random_", "")) : st.sort;
       await ensureTiers();
       const crit = String(st.sort).startsWith("crit:");
-      const r = await findItems(kind, { q: st.q || undefined, per_page: crit ? -1 : 200, sort: crit ? "rating" : sort, direction: crit ? "DESC" : st.dir }, bf(kind, st, base), await restrictIds(kind, st));
-      if (crit) r.items = (await sortByCrit(kind, st.sort.slice(5), r.items, st.dir)).slice(0, 200);
+      const find = { q: st.q || undefined, per_page: crit ? -1 : 200, sort: crit ? "rating" : sort, direction: crit ? "DESC" : st.dir };
+      let r;
+      let list = null;
+      if (mixed()) {
+        // the Both tab plays both kinds, in the list's order
+        const p = mixPager({ fetch: mixFetch({ q: st.q || undefined, sort, direction: st.dir }), sort: st.sort, dir: st.dir, seed: st.seed, per: 200 });
+        list = (await p.next(200)).map((g) => toPiece(g.kind, g.raw, app.favId));
+        r = { items: list };
+      } else {
+        r = await findItems(kind, find, bf(kind, st, base), await restrictIds(kind, st));
+        if (crit) r.items = (await sortByCrit(kind, st.sort.slice(5), r.items, st.dir)).slice(0, 200);
+      }
       if (!r.items.length) return toast(t("Nothing to play"));
-      const list = r.items.map((x) => toPiece(kind, x, app.favId));
+      if (!list) list = r.items.map((x) => toPiece(kind, x, app.favId));
       store.set("queue", list.map((p) => ({ kind: p.kind, id: p.id, title: p.title, thumb: p.thumb })));
       store.set("queuePos", 0);
       setQueueCount();
-      app.context = { kind, pieces: list, index: 0, queue: true };
-      go((kind === "scene" ? "scene/" : "image/") + list[0].id);
+      app.context = { kind: list[0].kind, pieces: list, index: 0, queue: true }; // (the first one's kind, for both)
+      go((list[0].kind === "scene" ? "scene/" : "image/") + list[0].id);
     } catch (e) {
       errorToast(e, "Play");
     }
@@ -792,19 +930,20 @@ export function mediaBrowser(host, opts) {
     if (k !== "e" && k !== "t" && k !== "m" && k !== "d" && k !== "delete") return;
     const key = hoverKey;
     const piece = hang && hang.pieces.find((p) => p.kind + ":" + p.id === key);
-    if (!piece || piece.kind !== kind || (k === "m" && kind !== "scene")) return;
+    const pk = piece && mixed() ? piece.kind : kind; // (on the Both tab, the card's own kind)
+    if (!piece || piece.kind !== pk || (k === "m" && pk !== "scene")) return;
     e.preventDefault();
     if (k === "m") {
       // "Add a part" for the scene under the mouse (time typed in, 0:00 to begin with; the tag defaults to "Highlight")
       import("../markeredit.js").then((m) => m.openMarkerEdit({ scene: piece.raw, marker: null, video: null, defaultTag: m.highlightTag, done: () => {} }));
-    } else if (k === "e") openEditor(kind, [piece], { onSaved: () => refreshItems([piece.id]), onDeleted: () => hang.remove([key]), quick: true });
+    } else if (k === "e") openEditor(pk, [piece], { onSaved: () => refreshItems([piece.id], pk), onDeleted: () => hang.remove([key]), quick: true });
     else if (k === "t") {
       // a small tag box at the card (the bigger form is E); a card that isn't on screen any more falls back to the form
       const card = host.querySelector(`.kb-piece[data-key="${CSS.escape(key)}"]`);
-      if (card) import("./quicktag.js").then((m) => m.openHoverTagBox(kind, piece, card, () => refreshItems([piece.id])));
-      else openQuickTags(kind, [piece], { onSaved: () => refreshItems([piece.id]), quick: true });
+      if (card) import("./quicktag.js").then((m) => m.openHoverTagBox(pk, piece, card, () => refreshItems([piece.id], pk)));
+      else openQuickTags(pk, [piece], { onSaved: () => refreshItems([piece.id], pk), quick: true });
     }
-    else deleteWithConfirm(kind, piece.id, () => hang.remove([key]));
+    else deleteWithConfirm(pk, piece.id, () => hang.remove([key]));
   };
   document.addEventListener("keydown", onQuickKey);
   load();

@@ -7,13 +7,15 @@ import { hiddenState, setHiddenState, normPath } from "./hidden.js";
 
 const CFG = "hiddenFolders";
 
-const clean = (s) => ({ items: s.items.map((x) => ({ id: x.id || "", path: x.path, name: x.name })), names: s.names });
+// (an entry's places, `from`, go along – an entry without them is hidden everywhere)
+const withFrom = (x, o) => (Array.isArray(x.from) ? Object.assign(o, { from: x.from.slice() }) : o);
+const clean = (s) => ({ items: s.items.map((x) => withFrom(x, { id: x.id || "", path: x.path, name: x.name })), names: s.names });
 const same = (a, b) => JSON.stringify(clean(a)) === JSON.stringify(clean(b));
 
 // the hidden folders written to Stash (the settings there are replaced as a whole – api.js merges)
 export async function saveHidden(next) {
   setHiddenState(next);
-  await setPluginConfig("stashui", { [CFG]: JSON.stringify({ items: hiddenState().items.map((x) => ({ path: x.path, name: x.name })), names: hiddenState().names }) });
+  await setPluginConfig("stashui", { [CFG]: JSON.stringify({ items: hiddenState().items.map((x) => withFrom(x, { path: x.path, name: x.name })), names: hiddenState().names }) });
 }
 
 async function resolveIds() {
@@ -39,10 +41,10 @@ export async function syncHidden() {
     if (remote && Array.isArray(remote.items)) {
       // (the ids of this Stash are only known here – keep the ones the browser already has for the same path)
       const ids = new Map(mine.items.map((x) => [normPath(x.path), x.id]));
-      const next = { items: remote.items.map((x) => ({ id: ids.get(normPath(x.path)) || "", path: x.path, name: x.name })), names: remote.names !== false };
+      const next = { items: remote.items.map((x) => withFrom(x, { id: ids.get(normPath(x.path)) || "", path: x.path, name: x.name })), names: remote.names !== false };
       if (!same(next, mine)) setHiddenState(next, true);
     } else if (mine.items.length) {
-      setPluginConfig("stashui", { [CFG]: JSON.stringify({ items: mine.items.map((x) => ({ path: x.path, name: x.name })), names: mine.names }) }).catch(() => {});
+      setPluginConfig("stashui", { [CFG]: JSON.stringify({ items: mine.items.map((x) => withFrom(x, { path: x.path, name: x.name })), names: mine.names }) }).catch(() => {});
     }
     await resolveIds();
   })();

@@ -669,3 +669,20 @@ html.kb-glass .kb-hrow { background: linear-gradient(135deg, rgba(255, 255, 255,
 .kb-mkc-filter [data-fq] { flex: 2 1 220px; }
 .kb-mkc-fnote { margin: 4px 0 0; }
 .kb-mkc-row[hidden] { display: none !important; }
+
+/* Hide this folder → where – the dialog with a checkbox per place, grouped like the menu; it
+   scrolls on a phone */
+.kb-dialog.kb-hidedlg { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.kb-hidedlg-all { display: flex; gap: 6px; margin: -4px 0 8px; }
+.kb-hidedlg-group { padding: 10px 0 2px; border-top: 1px solid var(--line); }
+.kb-hidedlg-group > b { display: block; margin-bottom: 8px; color: var(--text-2); font: 700 11.5px/1.2 var(--f-label); letter-spacing: .08em; text-transform: uppercase; }
+.kb-hidedlg .kb-idsrc { margin: 0 0 8px; }
+.kb-hidedlg .kb-actions { position: sticky; bottom: -24px; margin: 12px -24px -24px; padding: 12px 24px 20px; background: inherit; }
+.kb-hidedlg [data-show] { margin-right: auto; }
+.kb-hrow-name [data-where] { color: var(--pink) !important; }
+/* "In the menu": the folders as a list of checkboxes, a search field when long */
+.kb-menudlg-list { display: grid; gap: 8px; margin: 4px 0 8px; }
+.kb-menudlg-list .kb-chk { font-weight: 500; }
+.kb-menudlg-list .kb-chk[hidden] { display: none; }
+.kb-menudlg .kb-hidedlg-all .kb-field { flex: 1; min-width: 120px; height: 32px; }
+html.kb-glass .kb-hidedlg-group { border-top-color: var(--glass-edge); }

@@ -570,4 +570,10 @@ export default {
   "scenes": "сцен",
   "performers": "исполнителей",
   "Push category (qBittorrent, case sensitive)": "Категория при отправке (qBittorrent, с учётом регистра)",
+  "Torrent search": "Поиск торрентов",
+  "Both (merged)": "Оба (объединённо)",
+  "Prowlarr URL (its page address, without /api)": "URL Prowlarr (адрес страницы, без /api)",
+  "Prowlarr API key": "API-ключ Prowlarr",
+  "Searching: ": "Поиск: ",
+  "Searching": "Поиск",
 };

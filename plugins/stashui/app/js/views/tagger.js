@@ -10,9 +10,17 @@ import { studiosCache } from "./studiopicker.js";
 import { createStudio } from "./studioedit.js";
 
 const PAGE = 20;
+const SCENE = `id title details date urls organized files { basename path } paths { screenshot }
+  studio { id name } performers { id name } tags { id name } stash_ids { endpoint stash_id }`;
 const Q = `query TaggerScenes($f: FindFilterType, $x: SceneFilterType) { findScenes(filter: $f, scene_filter: $x) { count scenes {
-  id title details date urls organized files { basename path } paths { screenshot }
-  studio { id name } performers { id name } tags { id name } stash_ids { endpoint stash_id } } } }`;
+  ${SCENE} } } }`;
+// "Look up all": the whole list (as the boxes above filter it) looked up by file in batches.
+// A scene whose file matches exactly one result is saved right away when "One match – save it right away" is ticked
+// (the same fields as Save, the same boxes); several results, none, or one with the box unticked go to lists to pick from.
+// The run's state stays in this browser (stashui.taggerRun), so it can stop and go on later; it only runs while the page is open.
+const RUN_KEY = "taggerRun";
+const BATCH = 20;
+const VIEWS = [["several", "Several matches"], ["one", "One match"], ["none", "Not found"], ["errors", "Failed"]];
 
 // A search text from what the scene is called: the title, else the file name without its ending, dots and underscores as spaces
 const guessOf = (s) => String(s.title || ((s.files[0] || {}).basename || "").replace(/\.[A-Za-z0-9]{2,4}$/, "")).replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
@@ -48,22 +56,36 @@ export async function render(main) {
       <label class="kb-check" title="${t("Only for “Look up this page”: a scene its file matches exactly one result for is saved right away with the ticked fields – scenes with several results or none wait for you")}"><input type="checkbox" data-o="auto"${opt.auto ? " checked" : ""}> ${t("One match – save it right away")}</label>
       <span class="kb-spacer"></span>
       <button type="button" class="kb-btn" data-all>${icon("search")}<span>${t("Look up this page")}</span></button>
+      <button type="button" class="kb-btn" data-run title="${t("Look every scene of this list up by its file, in batches. One match is saved right away when that box is ticked; the rest wait in lists below.")}">${icon("search")}<span data-runlab>${t("Look up all")}</span></button>
     </div>
+    <div class="kb-tg-run" data-runbox hidden></div>
+    <div class="kb-tg-views" data-views hidden></div>
     <p class="kb-resultline" data-count></p>
     <div data-list><div class="kb-loading">${t("Loading …")}</div></div>
-    <div class="kb-pager" data-pager></div>`;
+    <div class="kb-pager" data-pager></div>
+    <div class="kb-tg-bulk" data-bulk hidden></div>`;
   const $ = (s) => main.querySelector(s);
   let page = 1;
   let q = "";
   let scenes = [];
   let total = 0;
   const rows = new Map(); // id → { results, hit }
+  // the whole-list run
+  let view = "all"; // "all" = the list itself, else one of the run's lists (VIEWS)
+  let run = store.get(RUN_KEY, null);
+  const runFound = new Map(); // id → results the run got (in memory; after a reload the list's rows look up again)
+  let running = false;
+  let stopAsked = false;
+  let confirming = false;
+  const saveRun = () => store.set(RUN_KEY, run);
   const SF = scrapedFields(sch);
   const srcOf = () => sources.list.find((s) => s.id === opt.src);
   const sourceInput = (s) => (s.box ? { stash_box_endpoint: s.box } : { scraper_id: s.scraper });
 
   async function load() {
     $("[data-list]").innerHTML = `<div class="kb-loading">${t("Loading …")}</div>`;
+    paintViews();
+    if (view !== "all") return loadView();
     try {
       const d = await gql(Q, { f: { q: q || undefined, page, per_page: PAGE, sort: "created_at", direction: "DESC" }, x: opt.only ? { organized: false } : {} });
       scenes = d.findScenes.scenes;
@@ -77,12 +99,52 @@ export async function render(main) {
 
   function paint() {
     $("[data-count]").textContent = total ? plural(total, "scene", "scenes") : "";
+    const rl = $("[data-runlab]");
+    if (rl && view === "all") rl.textContent = total ? t("Look up all {n}", { n: total.toLocaleString() }) : t("Look up all");
     $("[data-list]").innerHTML = scenes.length
       ? scenes.map(rowHtml).join("")
-      : `<div class="kb-empty"><b>${opt.only ? t("Every scene is organized.") : t("Nothing found")}</b></div>`;
+      : `<div class="kb-empty"><b>${view !== "all" ? t("This list is empty.") : opt.only ? t("Every scene is organized.") : t("Nothing found")}</b></div>`;
     const pages = Math.max(1, Math.ceil(total / PAGE));
     $("[data-pager]").innerHTML = pages > 1 ? `<button type="button" class="kb-btn" data-pg="-1"${page <= 1 ? " disabled" : ""}>${icon("back")}</button><span>${page} / ${pages}</span><button type="button" class="kb-btn" data-pg="1"${page >= pages ? " disabled" : ""}>${icon("fwd")}</button>` : "";
     scenes.forEach((s) => rows.get(s.id) && paintResults(s.id));
+    paintBulk();
+  }
+
+  // "Save all chosen": every row of the page that has a result picked (its fields showing)
+  // is saved in one go, each with its own ticked fields – instead of a Save per row
+  let bulkBusy = false;
+  const chosenIds = () => scenes.map((s) => String(s.id)).filter((id) => {
+    const r = rows.get(id);
+    return r && r.hit && r.fields && rowEl(id) && rowEl(id).querySelector("[data-save]");
+  });
+  function paintBulk(msg) {
+    const box = $("[data-bulk]");
+    if (!box) return;
+    const n = chosenIds().length;
+    box.hidden = !n && !msg;
+    main.classList.toggle("has-tg-bulk", !box.hidden);
+    if (box.hidden) return (box.innerHTML = "");
+    box.innerHTML = msg
+      ? `<span>${esc(msg)}</span>`
+      : `<span>${esc(t("{n} with a result picked", { n: plural(n, "scene", "scenes") }))}</span><button type="button" class="kb-btn is-primary" data-bulksave${bulkBusy ? " disabled" : ""}>${icon("check")}${esc(t("Save all chosen ({n})", { n }))}</button>`;
+  }
+  async function saveChosen() {
+    if (bulkBusy) return;
+    const ids = chosenIds();
+    if (!ids.length) return;
+    bulkBusy = true;
+    let ok = 0;
+    let bad = 0;
+    for (let i = 0; i < ids.length; i++) {
+      paintBulk(t("Saving {a} of {b} …", { a: i + 1, b: ids.length }));
+      if (await saveRow(ids[i], true)) ok++;
+      else bad++;
+    }
+    bulkBusy = false;
+    libraryChanged();
+    toast(bad ? t("Saved {a}; {b} failed – they stay on the page", { a: plural(ok, "scene", "scenes"), b: bad }) : t("Saved {a}", { a: plural(ok, "scene", "scenes") }), bad ? "error" : "ok");
+    if (view === "all" && !(opt.only && opt.organize) && ok) await load();
+    else setTimeout(() => paintBulk(), 600);
   }
 
   const chips = (list, n = 4) => (list.length ? list.slice(0, n).map((x) => esc(x.name)).join(", ") + (list.length > n ? ` +${list.length - n}` : "") : "–");
@@ -140,8 +202,14 @@ export async function render(main) {
     const r = rows.get(id);
     if (!el || !r) return;
     const res = el.querySelector("[data-res]");
-    if (r.error) return (res.innerHTML = `<p class="kb-hint kb-pe-err">${esc(r.error)}</p>`);
-    if (r.hit) return paintReview(id);
+    if (r.error) {
+      res.innerHTML = `<p class="kb-hint kb-pe-err">${esc(r.error)}</p>`;
+      return paintBulk();
+    }
+    if (r.hit) {
+      paintReview(id);
+      return paintBulk();
+    }
     res.innerHTML = r.results.length
       ? r.results
           .map((x, i) => {
@@ -150,6 +218,7 @@ export async function render(main) {
           })
           .join("")
       : `<p class="kb-hint">${r.by === "file" ? t("Nothing found for this file. Try a title.") : t("Nothing found. Try another spelling or another source.")}</p>`;
+    paintBulk();
   }
 
   // What would change: one checkbox per field that the hit has something new for
@@ -205,16 +274,36 @@ export async function render(main) {
     paintResults(id);
   }
 
-  async function saveRow(id) {
-    const el = rowEl(id);
-    const r = rows.get(id);
-    const s = sceneOf(id);
-    const x = r.hit;
-    const btn = el.querySelector("[data-save]");
-    btn.disabled = true;
-    const on = new Set([...el.querySelectorAll("[data-fld]")].filter((c) => c.checked).map((c) => r.fields[Number(c.dataset.fld)].k));
-    const input = { id };
+  // the save itself, without the page's row (the whole-list run saves scenes that aren't shown). on = the
+  // ticked field keys, fields = review()'s list. Throws when Stash refuses.
+  // A studio, performer or tag that doesn't exist yet is made once: the run meets the same new name in many scenes (a
+  // second create would fail on the name). Also takes one that exists already under that name.
+  const made = { studio: new Map(), performer: new Map(), tag: new Map() };
+  const FIND = {
+    performer: [`query($n: String!) { findPerformers(performer_filter: { name: { value: $n, modifier: EQUALS } }, filter: { per_page: 1 }) { performers { id } } }`, (d) => d.findPerformers.performers],
+    tag: [`query($n: String!) { findTags(tag_filter: { name: { value: $n, modifier: EQUALS } }, filter: { per_page: 1 }) { tags { id } } }`, (d) => d.findTags.tags],
+    studio: [`query($n: String!) { findStudios(studio_filter: { name: { value: $n, modifier: EQUALS } }, filter: { per_page: 1 }) { studios { id } } }`, (d) => d.findStudios.studios],
+  };
+  async function ensure(kind, name) {
+    const key = String(name).toLowerCase();
+    if (made[kind].has(key)) return made[kind].get(key);
+    let id = null;
     try {
+      id = (kind === "performer" ? await createPerformer(name) : kind === "tag" ? await createTag(name) : await createStudio(name)).id;
+    } catch (e) {
+      const [qq, pick] = FIND[kind];
+      const hit = pick(await gql(qq, { n: name }))[0];
+      if (!hit) throw e;
+      id = hit.id;
+    }
+    made[kind].set(key, id);
+    return id;
+  }
+
+  async function saveScene(s, x, on, fields, src) {
+    const id = s.id;
+    const input = { id };
+    {
       if (on.has("title")) input.title = x.title;
       if (on.has("details")) input.details = x.details;
       if (on.has("date")) input.date = day(x.date);
@@ -223,53 +312,361 @@ export async function render(main) {
         let sid = x.studio.stored_id;
         if (!sid) {
           const known = (await studiosCache()).find((st) => st.name.toLowerCase() === x.studio.name.toLowerCase() || (st.aliases || []).some((a) => a.toLowerCase() === x.studio.name.toLowerCase()));
-          sid = known ? known.id : opt.make ? (await createStudio(x.studio.name)).id : null;
+          sid = known ? known.id : made.studio.get(x.studio.name.toLowerCase()) || (opt.make ? await ensure("studio", x.studio.name) : null);
         }
         if (sid) input.studio_id = sid;
       }
       if (on.has("performers")) {
         const ids = s.performers.map((p) => p.id);
-        for (const p of r.fields.find((f) => f.k === "performers").list) {
+        for (const p of fields.find((f) => f.k === "performers").list) {
           let pid = p.stored_id;
-          if (!pid && opt.make) pid = (await createPerformer(p.name)).id;
+          if (!pid) pid = made.performer.get(p.name.toLowerCase()) || (opt.make ? await ensure("performer", p.name) : null);
           if (pid && !ids.includes(pid)) ids.push(pid);
         }
         input.performer_ids = ids;
       }
       if (on.has("tags")) {
         const ids = s.tags.map((tg) => tg.id);
-        for (const tg of r.fields.find((f) => f.k === "tags").list) {
+        for (const tg of fields.find((f) => f.k === "tags").list) {
           let tid = tg.stored_id;
-          if (!tid && opt.make) tid = (await createTag(tg.name)).id;
+          if (!tid) tid = made.tag.get(tg.name.toLowerCase()) || (opt.make ? await ensure("tag", tg.name) : null);
           if (tid && !ids.includes(tid)) ids.push(tid);
         }
         input.tag_ids = ids;
       }
       if (on.has("cover")) input.cover_image = x.image;
-      const src = srcOf();
       if (src && src.box && x.remote_site_id && sch.input.has("stash_ids")) {
         const cur = (s.stash_ids || []).filter((c) => c.endpoint !== src.box).map((c) => ({ endpoint: c.endpoint, stash_id: c.stash_id }));
         input.stash_ids = [...cur, { endpoint: src.box, stash_id: x.remote_site_id }];
       }
       if (opt.organize) input.organized = true;
       await updateItem("scene", input);
-      libraryChanged();
-      toast(t("Saved"), "ok");
+    }
+  }
+
+  async function saveRow(id, quiet) {
+    const el = rowEl(id);
+    const r = rows.get(id);
+    const s = sceneOf(id);
+    const x = r.hit;
+    const btn = el.querySelector("[data-save]");
+    btn.disabled = true;
+    const on = new Set([...el.querySelectorAll("[data-fld]")].filter((c) => c.checked).map((c) => r.fields[Number(c.dataset.fld)].k));
+    try {
+      await saveScene(s, x, on, r.fields, srcOf());
+      if (!quiet) {
+        libraryChanged();
+        toast(t("Saved"), "ok");
+      }
       rows.delete(id);
+      // a scene of one of the run's lists leaves that list once it is saved
+      if (view !== "all") {
+        dropFromView(id, el);
+        return true;
+      }
       if (opt.only && opt.organize) {
         el.classList.add("is-done");
         setTimeout(() => {
           el.remove();
           total = Math.max(0, total - 1);
           $("[data-count]").textContent = total ? plural(total, "scene", "scenes") : "";
+          paintBulk();
         }, 500);
-      } else await load();
+      } else if (!quiet) await load(); // (Save all chosen loads once at the end)
       return true;
     } catch (e) {
       btn.disabled = false;
-      errorToast(e, "Saving failed");
+      if (!quiet) errorToast(e, "Saving failed");
+      else el.querySelector("[data-res]").insertAdjacentHTML("afterbegin", `<p class="kb-hint kb-pe-err">${esc(t("Saving failed"))}: ${esc(e.message || String(e))}</p>`);
       return false;
     }
+  }
+
+  // ─── "Look up all" ───
+  const runSrc = () => run && sources.list.find((x) => x.id === run.src);
+  const viewIds = () => (run && run[view]) || [];
+  const fmt = (n) => Number(n || 0).toLocaleString();
+  const isLimit = (e) => /"code"\s*:\s*429|\b429\b|too many requests/i.test(String((e && e.message) || e || ""));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function paintViews() {
+    const box = $("[data-views]");
+    if (!box) return;
+    const lists = run ? VIEWS.filter(([k]) => (run[k] || []).length || view === k) : [];
+    box.hidden = !lists.length;
+    box.innerHTML = lists.length
+      ? `<span class="kb-seg" role="tablist"><button type="button" role="tab" data-view="all"${view === "all" ? ' class="is-on"' : ""}>${t("The list")}</button>${lists
+          .map(([k, l]) => `<button type="button" role="tab" data-view="${k}"${view === k ? ' class="is-on"' : ""}>${t(l)} <b>${fmt(run[k].length)}</b></button>`)
+          .join("")}</span>`
+      : "";
+    if (!lists.length && view !== "all") view = "all";
+  }
+
+  function paintRun() {
+    const box = $("[data-runbox]");
+    if (!box) return;
+    if (confirming) {
+      const n = total;
+      box.hidden = false;
+      box.innerHTML = `<p><b>${t("Look up all {n}?", { n: plural(n, "scene", "scenes") })}</b></p>
+        <p class="kb-hint">${esc(t("Every scene of this list ({which}) is looked up by its file on {src}, {b} at a time.", { which: opt.only ? t("scenes that aren't organized") : t("all scenes"), src: sourceLabel(srcOf()), b: BATCH }))}
+        ${opt.auto ? esc(t("One match is saved right away, with the boxes above (create missing, cover, mark as organized).")) : esc(t("“One match – save it right away” is off: one match waits in a list for you too."))}
+        ${esc(t("Several matches and no match go to lists to pick from. Keep this page open; it can stop and go on later."))}</p>
+        <div class="kb-tg-act"><button type="button" class="kb-btn is-primary" data-runbtn="start">${t("Start")}</button><button type="button" class="kb-btn" data-runbtn="cancel">${t("Cancel")}</button></div>`;
+      return;
+    }
+    if (!run) {
+      box.hidden = true;
+      box.innerHTML = "";
+      return;
+    }
+    const n = run.ids.length;
+    const pct = n ? Math.round((run.pos / n) * 100) : 100;
+    const parts = [
+      t("saved {n}", { n: fmt(run.saved) }),
+      run.same ? t("nothing new {n}", { n: fmt(run.same) }) : "",
+      t("several {n}", { n: fmt(run.several.length) }),
+      run.one.length ? t("one match {n}", { n: fmt(run.one.length) }) : "",
+      t("not found {n}", { n: fmt(run.none.length) }),
+      run.errors.length ? t("failed {n}", { n: fmt(run.errors.length) }) : "",
+    ].filter(Boolean);
+    const state = running ? (run.wait ? t("Waiting – the source asked for a pause …") : t("Looking up …")) : run.pos >= n ? t("Done") : t("Stopped");
+    box.hidden = false;
+    box.innerHTML = `<p><b>${esc(state)}</b> ${esc(t("{a} of {b}", { a: fmt(run.pos), b: fmt(n) }))} · ${esc(parts.join(" · "))}</p>
+      <div class="kb-tg-bar"><span style="width:${pct}%"></span></div>
+      <div class="kb-tg-act">${running ? `<button type="button" class="kb-btn" data-runbtn="stop">${t("Stop")}</button>` : `${run.pos < n ? `<button type="button" class="kb-btn is-primary" data-runbtn="go">${t("Go on")}</button>` : ""}<button type="button" class="kb-btn" data-runbtn="clear">${t("Clear the lists")}</button>`}</div>`;
+  }
+
+  function askRun() {
+    if (running) return;
+    if (!canByFile(srcOf())) return toast(t("This source can't look up a file – use “Search” with a title, or choose another source."), "error");
+    if (run && run.pos < run.ids.length) return runButton("go");
+    confirming = true;
+    paintRun();
+  }
+
+  async function runButton(what) {
+    if (what === "cancel") {
+      confirming = false;
+      return paintRun();
+    }
+    if (what === "stop") {
+      stopAsked = true;
+      return;
+    }
+    if (what === "clear") {
+      run = null;
+      store.set(RUN_KEY, null);
+      runFound.clear();
+      view = "all";
+      paintRun();
+      return load();
+    }
+    if (what === "start") {
+      confirming = false;
+      const box = $("[data-runbox]");
+      box.innerHTML = `<p class="kb-hint">${t("Loading …")}</p>`;
+      try {
+        const d = await gql(`query TaggerIds($f: FindFilterType, $x: SceneFilterType) { findScenes(filter: $f, scene_filter: $x) { count scenes { id } } }`, {
+          f: { q: q || undefined, per_page: -1, sort: "created_at", direction: "DESC" },
+          x: opt.only ? { organized: false } : {},
+        });
+        const ids = d.findScenes.scenes.map((x) => String(x.id));
+        run = { src: opt.src, ids, pos: 0, saved: 0, same: 0, several: [], one: [], none: [], errors: [], started: Date.now() };
+        saveRun();
+      } catch (e) {
+        errorToast(e, "Couldn't load the scenes");
+        return paintRun();
+      }
+    }
+    if (what === "start" || what === "go") return runLoop();
+  }
+
+  // Scenes by id, in that order (findScenes(ids) on a newer Stash, scene_ids on an older one, else one by one)
+  let byIdsWay = "ids";
+  async function scenesByIds(ids) {
+    const order = (list) => {
+      const m = new Map(list.map((x) => [String(x.id), x]));
+      return ids.map((id) => m.get(String(id))).filter(Boolean);
+    };
+    if (byIdsWay === "ids") {
+      try {
+        return order((await gql(`query($ids: [ID!]) { findScenes(ids: $ids, filter: { per_page: -1 }) { scenes { ${SCENE} } } }`, { ids })).findScenes.scenes);
+      } catch (e) {
+        byIdsWay = "scene_ids";
+      }
+    }
+    if (byIdsWay === "scene_ids") {
+      try {
+        return order((await gql(`query($ids: [Int!]) { findScenes(scene_ids: $ids, filter: { per_page: -1 }) { scenes { ${SCENE} } } }`, { ids: ids.map(Number) })).findScenes.scenes);
+      } catch (e) {
+        byIdsWay = "one";
+      }
+    }
+    const out = [];
+    for (const id of ids) {
+      const d = await gql(`query($id: ID!) { findScene(id: $id) { ${SCENE} } }`, { id });
+      if (d.findScene) out.push(d.findScene);
+    }
+    return out;
+  }
+
+  // The source's results for several scenes' files: one scrapeMultiScenes question for a StashDB-style box (one
+  // fingerprint question for the whole batch), else scrapeSingleScene per scene. An Error in place of a scene's list = it failed.
+  let multiOk = true;
+  async function lookupMany(src, ids) {
+    if (src.box && multiOk) {
+      try {
+        const d = await gql(`query($s: ScraperSourceInput!, $i: ScrapeMultiScenesInput!) { scrapeMultiScenes(source: $s, input: $i) { ${SF} } }`, { s: sourceInput(src), i: { scene_ids: ids } });
+        const lists = d.scrapeMultiScenes || [];
+        return ids.map((_, i) => lists[i] || []);
+      } catch (e) {
+        if (isLimit(e)) throw e;
+        if (!/scrapeMultiScenes|ScrapeMultiScenesInput|Cannot query|Unknown/i.test(String(e.message || e))) throw e;
+        multiOk = false; // (an older Stash: one by one)
+      }
+    }
+    const out = [];
+    for (const id of ids) {
+      try {
+        const r = await gql(`query($s: ScraperSourceInput!, $i: ScrapeSingleSceneInput!) { scrapeSingleScene(source: $s, input: $i) { ${SF} } }`, { s: sourceInput(src), i: { scene_id: id } });
+        out.push(r.scrapeSingleScene || []);
+      } catch (e) {
+        if (isLimit(e)) throw e;
+        out.push(e instanceof Error ? e : new Error(String(e)));
+      }
+    }
+    return out;
+  }
+
+  const push = (k, id) => run[k].includes(id) || run[k].push(id);
+  async function runLoop() {
+    const src = runSrc();
+    if (!src) return toast(t("The source of this run isn't set up any more."), "error");
+    running = true;
+    stopAsked = false;
+    paintRun();
+    let pauses = 0;
+    while (run && run.pos < run.ids.length && !stopAsked && main.isConnected) {
+      const chunk = run.ids.slice(run.pos, run.pos + BATCH);
+      let scs;
+      let lists;
+      try {
+        scs = await scenesByIds(chunk);
+        lists = await lookupMany(src, scs.map((x) => String(x.id)));
+      } catch (e) {
+        if (isLimit(e) && pauses < 5) {
+          pauses++;
+          run.wait = true;
+          paintRun();
+          await sleep(60000);
+          run.wait = false;
+          continue;
+        }
+        errorToast(e, "Looking up failed");
+        break;
+      }
+      pauses = 0;
+      let changed = false;
+      for (let i = 0; i < scs.length; i++) {
+        const s = scs[i];
+        const id = String(s.id);
+        const got = lists[i];
+        if (got instanceof Error) {
+          push("errors", id);
+          continue;
+        }
+        const results = got.slice(0, 12);
+        runFound.set(id, results);
+        if (!results.length) push("none", id);
+        else if (results.length > 1) push("several", id);
+        else if (!opt.auto) push("one", id);
+        else {
+          let x = results[0];
+          const link = linksOf(x)[0];
+          if (!src.box && link) {
+            try {
+              x = (await gql(`query($u: String!) { scrapeSceneURL(url: $u) { ${SF} } }`, { u: link })).scrapeSceneURL || x;
+            } catch (err) { /* the hit itself will do */ }
+          }
+          const fields = review(s, x);
+          const on = new Set(fields.filter((f) => !f.off).map((f) => f.k));
+          if (!on.size) {
+            run.same++;
+            continue;
+          }
+          try {
+            await saveScene(s, x, on, fields, src);
+            run.saved++;
+            changed = true;
+          } catch (err) {
+            push("errors", id);
+          }
+        }
+      }
+      run.pos += chunk.length;
+      saveRun();
+      if (changed) libraryChanged();
+      if (main.isConnected) {
+        paintRun();
+        paintViews();
+        if (view !== "all" && !bulkBusy) {
+          // (the open list grows while the run goes on: its count and pager follow; the new scenes show on the next page / tap)
+          total = viewIds().length;
+          $("[data-count]").textContent = total ? plural(total, "scene", "scenes") : "";
+          const pages = Math.max(1, Math.ceil(total / PAGE));
+          $("[data-pager]").innerHTML = pages > 1 ? `<button type="button" class="kb-btn" data-pg="-1"${page <= 1 ? " disabled" : ""}>${icon("back")}</button><span>${page} / ${pages}</span><button type="button" class="kb-btn" data-pg="1"${page >= pages ? " disabled" : ""}>${icon("fwd")}</button>` : "";
+        }
+      }
+    }
+    running = false;
+    if (!main.isConnected) return;
+    paintRun();
+    paintViews();
+    if (run && run.pos >= run.ids.length) {
+      toast(t("Look up all: done – saved {a}, {b} to pick from", { a: fmt(run.saved), b: fmt(run.several.length + run.one.length + run.none.length) }), "ok");
+      if (view === "all") load();
+    }
+  }
+
+  // One of the run's lists, a page at a time; its rows show what the run found (or look up again after a reload)
+  async function loadView() {
+    const ids = viewIds();
+    total = ids.length;
+    const pages = Math.max(1, Math.ceil(total / PAGE));
+    if (page > pages) page = pages;
+    try {
+      scenes = await scenesByIds(ids.slice((page - 1) * PAGE, page * PAGE));
+    } catch (e) {
+      $("[data-list]").innerHTML = `<div class="kb-empty"><b>${t("Couldn't load the scenes")}</b><p>${esc(e.message)}</p></div>`;
+      return;
+    }
+    for (const s of scenes) {
+      const id = String(s.id);
+      if (!rows.has(id) && runFound.has(id) && view !== "none") rows.set(id, { results: runFound.get(id), hit: null, by: "file" });
+    }
+    paint();
+    if (view === "several" || view === "one") {
+      for (const s of scenes) {
+        const id = String(s.id);
+        if (!rows.has(id) && rowEl(id)) await find(id, "file");
+      }
+    }
+  }
+
+  function dropFromView(id, el) {
+    if (run && run[view]) {
+      run[view] = run[view].filter((x) => x !== String(id));
+      saveRun();
+    }
+    el.classList.add("is-done");
+    setTimeout(() => {
+      el.remove();
+      total = Math.max(0, total - 1);
+      $("[data-count]").textContent = total ? plural(total, "scene", "scenes") : "";
+      paintViews();
+      paintBulk();
+    }, 500);
   }
 
   main.addEventListener("click", async (e) => {
@@ -283,10 +680,24 @@ export async function render(main) {
       rows.get(id).hit = null;
       return paintResults(id);
     }
+    if (e.target.closest("[data-bulksave]")) return saveChosen();
     if (e.target.closest("[data-skip]") && id) {
       rows.delete(id);
+      if (view !== "all") return dropFromView(id, row); // (Skip takes it off the run's list)
       row.querySelector("[data-res]").innerHTML = "";
-      return;
+      return paintBulk();
+    }
+    // the whole-list run and its lists
+    if (e.target.closest("[data-run]")) return askRun();
+    const rb = e.target.closest("[data-runbtn]");
+    if (rb) return runButton(rb.dataset.runbtn);
+    const vw = e.target.closest("[data-view]");
+    if (vw) {
+      view = vw.dataset.view;
+      page = 1;
+      rows.clear();
+      window.scrollTo({ top: 0 });
+      return load();
     }
     if (e.target.closest("[data-save]") && id) return saveRow(id);
     const pg = e.target.closest("[data-pg]");
@@ -324,8 +735,9 @@ export async function render(main) {
       if (o === "only") {
         page = 1;
         rows.clear();
-        load();
+        view = "all"; // load();
       }
+      if (confirming) paintRun(); // (the confirm text follows the boxes)
     }
     if (e.target.matches("[data-src]")) {
       opt.src = e.target.value;
@@ -344,7 +756,7 @@ export async function render(main) {
       q = e.target.value.trim();
       page = 1;
       rows.clear();
-      load();
+      view = "all"; // load();
     }, 300);
   });
   main.addEventListener("keydown", (e) => {
@@ -353,5 +765,6 @@ export async function render(main) {
       find(e.target.closest(".kb-tg-row").dataset.id, "name");
     }
   });
+  paintRun(); // a run from before (stopped, or done with lists left)
   load();
 }

@@ -7,6 +7,24 @@
 
 export const CHANGES = [
   {
+    v: "3.149.0",
+    date: "2026-12-03",
+    items: [
+      ["ui", "Discover: a scene you don't have now has a Find button in its window – it searches your torrent source for it (right date first) and sends a result to the downloader. Results can be filtered by seeders, quality, size and site, here and in the resource search of the Overview tab (patches by stashtinker).", "发现：库中没有的场景，其窗口里新增“查找”按钮 —— 在种子来源中搜索（日期相符的在前），并把结果发送到下载器。结果可按做种数、画质、大小和站点筛选，总览标签页的资源搜索也一样（补丁来自 stashtinker）。"],
+      ["ui", "Torrent search can use Prowlarr, instead of Jackett or both at once: Discover → Overview → Settings (patch by stashtinker).", "种子搜索可以使用 Prowlarr，替代 Jackett 或两者同时使用：发现 → 总览 → 设置（补丁来自 stashtinker）。", "discover::.ssd-dp-toolbar"],
+      ["ui", "Discover → Search: filter by the stash-box's tags (tap a tag to exclude it), sort by Most popular, a “Released” choice (week, month, year, since a date) and saved searches (patch by stashtinker).", "发现 → 搜索：按 stash-box 的标签筛选（点击标签可排除），按最受欢迎排序，“发布时间”选项（一周、一月、一年、自某日起）以及保存的搜索（补丁来自 stashtinker）。"],
+      ["ui", "Scene tagger: “Look up all” goes through the whole list in batches – one match can be saved right away, several matches and no match wait in lists, and “Save all chosen” saves your picks at once (patch by stashtinker).", "场景标记器：“全部查询”分批处理整个列表 —— 唯一匹配可立即保存，多个匹配和无匹配进入列表等待，“保存全部已选”一次保存你的选择（补丁来自 stashtinker）。", "tagger::[data-run]"],
+      ["ui", "A folder's page has a “Both” tab: videos and pictures in one list, in one order (patch by stashtinker).", "文件夹页面新增“两者”标签页：视频和图片按同一顺序排在一个列表中（补丁来自 stashtinker）。", "folders"],
+      ["ui", "“Hide this folder” lets you choose where it is hidden – start page, search, scenes, other plugins … – or everywhere, as before (patch by stashtinker).", "“隐藏此文件夹”可以选择在哪里隐藏 —— 首页、搜索、场景、其他插件等，或像以前一样全部隐藏（补丁来自 stashtinker）。", "folders"],
+      ["ui", "The folder list in the menu opens the way to your folder only while you are in it, and “In the menu” picks which folders it lists (patch by stashtinker).", "菜单中的文件夹列表只在你位于某文件夹时展开其路径；“菜单显示”可选择列出哪些文件夹（补丁来自 stashtinker）。", "folders::[data-menupick]"],
+      ["ui", "Lists: the filter panel opened further down floats under the toolbar; on phones the toolbar shrinks to search, Filter and a button for all tools (patch by stashtinker).", "列表：在页面下方打开的筛选面板会悬浮在工具栏下方；手机上工具栏收缩为搜索、筛选和一个显示全部工具的按钮（补丁来自 stashtinker）。", "scenes::[data-filter]"],
+      ["ui", "A random order stays the same when you come back to the list; the new Shuffle button makes a new one (patch by stashtinker).", "返回列表时随机顺序保持不变；新的“随机排列”按钮可生成新顺序（补丁来自 stashtinker）。", "scenes::[data-sort]"],
+      ["ui", "Tag cards: a tag picture that is a video (as some tag-image plugins set) plays by itself.", "标签卡片：视频形式的标签图片（某些标签图片插件会设置）现在会自动播放。", "tags::[data-view=cards]"],
+      ["pmv", "Performers equally / Tags equally: the picked performers or tags take turns, even one with only a few clips (they repeat) – under the performers on the clips card.", "演员均等 / 标签均等：所选演员或标签轮流出现，即使某个只有少量片段（会重复）—— 位于片段卡片的演员下方。"],
+      ["pmv", "Tags and performers: “Both must match” (as before) or “Either is enough” – clips with the tags, and clips of the performers.", "标签与演员：“两者都要匹配”（同以前）或“任一即可” —— 带这些标签的片段和这些演员的片段。"],
+    ],
+  },
+  {
     v: "3.148.0",
     date: "2026-12-03",
     items: [

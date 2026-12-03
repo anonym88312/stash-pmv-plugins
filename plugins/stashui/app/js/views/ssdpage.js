@@ -8,6 +8,7 @@ import { runBackend } from "../interactive.js";
 import { setPluginConfig } from "../api.js";
 import { lang } from "../i18n.js";
 import { lazyCovers } from "./perfstats.js";
+import { rfLoad, rfApply, rfActive, rfRow } from "./boxfind.js";
 
 const LOCALES = ["ja", "vi", "fr", "es", "de", "pl", "ru", "uk"];
 
@@ -41,6 +42,8 @@ export async function prepare(withPage, css = withPage) {
   } else window.__ssdStrings = null;
   window.__ssdBackend = (args) => runBackend(args);
   window.__ssdSaveConfig = (key, value) => setPluginConfig("stashui", { [key]: value });
+  // the torrent result filters of the Find panel, for the resource search of his scene window too (same saved filters)
+  window.__ssdResFilter = { load: rfLoad, apply: rfApply, active: rfActive, row: rfRow };
   if (css) stylesheet();
   await import("../vendor/stashdiscover/ssd.js");
   if (withPage) await import("../vendor/stashdiscover/discover.js");

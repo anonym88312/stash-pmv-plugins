@@ -570,4 +570,10 @@ export default {
   "scenes": "シーン",
   "performers": "パフォーマー",
   "Push category (qBittorrent, case sensitive)": "プッシュするカテゴリ（qBittorrent、大文字小文字を区別）",
+  "Torrent search": "トレント検索",
+  "Both (merged)": "両方（統合）",
+  "Prowlarr URL (its page address, without /api)": "Prowlarr の URL（ページのアドレス、/api なし）",
+  "Prowlarr API key": "Prowlarr API キー",
+  "Searching: ": "検索中: ",
+  "Searching": "検索中",
 };

@@ -1,11 +1,125 @@
 // Folders as rooms: overview of the top folders and single rooms with subfolders and items.
 
-import { esc, icon, plural, errorToast, folderMode, confirmDialog, toast } from "../ui.js";
+import { esc, icon, plural, errorToast, folderMode, toast, mountOverlay, store } from "../ui.js"; // (mountOverlay, store – the hide and menu dialogs)
 import { t } from "../i18n.js";
 import { loadFolders, findItems, folderLevelCounts } from "../api.js";
 import { mediaBrowser } from "./media.js";
-import { openFolder, roomHidden, hiddenEntryOf, hiddenItems, hiddenState, hiddenNames, normPath, shownKids } from "../hidden.js";
+import { openFolder, roomHidden, hiddenEntryOf, hiddenItems, hiddenState, hiddenNames, normPath, shownKids, PLACE_KEYS } from "../hidden.js";
 import { saveHidden } from "../hiddensync.js";
+import { PLACE_GROUPS, placesOf, whereText } from "../hideplaces.js";
+
+// ─── which folders show in the menu ───
+// "In the menu" on a folder's page picks which of its subfolders the menu lists (on the Folders page: the top folders).
+// Kept in this browser as the paths left out (menuSkip), so a new folder shows up by default; main.js draws the menu.
+function menuDialog(title, nodes) {
+  const skip = new Set(store.get("menuSkip", []));
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `
+    <div class="kb-scrim kb-dialog-scrim"></div>
+    <div class="kb-dialog kb-hidedlg kb-menudlg" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <h2>${esc(title)}</h2>
+      <p>${esc(t("Ticked folders are listed in the menu. A folder you are in shows there anyway."))}</p>
+      <div class="kb-hidedlg-all"><button type="button" class="kb-btn is-ghost" data-all>${t("All")}</button><button type="button" class="kb-btn is-ghost" data-none>${t("None")}</button>${nodes.length > 12 ? `<input class="kb-field" type="search" data-mfind placeholder="${esc(t("Search folders"))}">` : ""}</div>
+      <div class="kb-menudlg-list">${nodes.map((n) => `<label class="kb-chk"><input type="checkbox" data-mpath="${esc(normPath(n.path))}"${skip.has(normPath(n.path)) ? "" : " checked"}> ${esc(n.name)}</label>`).join("")}</div>
+      <div class="kb-actions">
+        <button type="button" class="kb-btn" data-no>${t("Cancel")}</button>
+        <button type="button" class="kb-btn is-primary" data-yes>${t("Save")}</button>
+      </div>
+    </div>`;
+  mountOverlay(wrap);
+  const boxes = [...wrap.querySelectorAll("[data-mpath]")];
+  const close = () => {
+    wrap.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+    }
+  };
+  document.addEventListener("keydown", onKey, true);
+  const shownBoxes = () => boxes.filter((b) => !b.closest("label").hidden);
+  wrap.querySelector("[data-all]").onclick = () => shownBoxes().forEach((b) => (b.checked = true));
+  wrap.querySelector("[data-none]").onclick = () => shownBoxes().forEach((b) => (b.checked = false));
+  const find = wrap.querySelector("[data-mfind]");
+  if (find) find.oninput = () => boxes.forEach((b) => (b.closest("label").hidden = !b.closest("label").textContent.toLowerCase().includes(find.value.trim().toLowerCase())));
+  wrap.querySelector("[data-no]").onclick = close;
+  wrap.querySelector(".kb-scrim").onclick = close;
+  wrap.querySelector("[data-yes]").onclick = () => {
+    boxes.forEach((b) => (b.checked ? skip.delete(b.dataset.mpath) : skip.add(b.dataset.mpath)));
+    store.set("menuSkip", [...skip]);
+    window.dispatchEvent(new Event("stash:menu-folders"));
+    close();
+    const out = boxes.filter((b) => !b.checked).length;
+    toast(out ? t("{n} of them left out of the menu", { n: out }) : t("All of them are in the menu"));
+  };
+  wrap.querySelector("[data-yes]").focus();
+}
+const menuBtn = () => `<button type="button" class="kb-btn is-ghost" data-menupick title="${esc(t("Choose which folders the menu lists"))}">${icon("menu")}<span>${t("In the menu")}</span></button>`;
+
+// ─── Hide this folder → where ───
+// A checkbox per place (hideplaces.js: the pages of the menu, other plugins, every other page), All / None. Hidden
+// everywhere, an entry keeps no list of places, so pages added later are covered too. Resolves null (Cancel),
+// { show: true } (show it everywhere again) or { from: [places] | null (everywhere) }.
+function hideDialog(node, entry) {
+  return new Promise((resolve) => {
+    const on = new Set(entry ? placesOf(entry) : PLACE_KEYS);
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `
+      <div class="kb-scrim kb-dialog-scrim"></div>
+      <div class="kb-dialog kb-hidedlg" role="dialog" aria-modal="true" aria-label="${esc(t("Hide this folder"))}">
+        <h2>${esc(entry ? t("Where “{name}” is hidden", { name: node.name }) : t("Hide “{name}”?", { name: node.name }))}</h2>
+        <p>${esc(t("Tick the places where what's in it (and in its subfolders) shouldn't show up. It always shows on its own page; a scene or picture opened from a page counts as that page."))}</p>
+        <div class="kb-hidedlg-all"><button type="button" class="kb-btn is-ghost" data-all>${t("All")}</button><button type="button" class="kb-btn is-ghost" data-none>${t("None")}</button></div>
+        ${PLACE_GROUPS.map(([g, list]) => `<div class="kb-hidedlg-group"><b>${esc(t(g))}</b><div class="kb-idsrc">${list.map(([k, l]) => `<label class="kb-chk"><input type="checkbox" data-place="${k}"${on.has(k) ? " checked" : ""}> ${esc(t(l))}</label>`).join("")}</div></div>`).join("")}
+        <div class="kb-actions">
+          ${entry ? `<button type="button" class="kb-btn is-ghost" data-show>${t("Show it everywhere")}</button>` : ""}
+          <button type="button" class="kb-btn" data-no>${t("Cancel")}</button>
+          <button type="button" class="kb-btn is-primary" data-yes></button>
+        </div>
+      </div>`;
+    mountOverlay(wrap);
+    const boxes = [...wrap.querySelectorAll("[data-place]")];
+    const yes = wrap.querySelector("[data-yes]");
+    const picked = () => boxes.filter((b) => b.checked).map((b) => b.dataset.place);
+    const sync = () => {
+      const n = picked().length;
+      yes.disabled = !n && !entry;
+      yes.textContent = !n && entry ? t("Show it everywhere") : entry ? t("Save") : t("Hide it");
+    };
+    const done = (v) => {
+      wrap.remove();
+      document.removeEventListener("keydown", onKey, true);
+      resolve(v);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        done(null);
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    wrap.addEventListener("change", sync);
+    wrap.querySelector("[data-all]").onclick = () => {
+      boxes.forEach((b) => (b.checked = true));
+      sync();
+    };
+    wrap.querySelector("[data-none]").onclick = () => {
+      boxes.forEach((b) => (b.checked = false));
+      sync();
+    };
+    wrap.querySelector("[data-no]").onclick = () => done(null);
+    wrap.querySelector(".kb-scrim").onclick = () => done(null);
+    if (entry) wrap.querySelector("[data-show]").onclick = () => done({ show: true });
+    yes.onclick = () => {
+      const from = picked();
+      done(from.length ? { from: from.length === PLACE_KEYS.length ? null : from } : { show: true });
+    };
+    sync();
+    yes.focus();
+  });
+}
 
 // Up to three cover images for a room (images first, otherwise scene screenshots)
 const coverCache = new Map();
@@ -120,12 +234,15 @@ export async function render(main, params, query) {
   clearTimeout(slow);
 
   if (!params.id) {
+    const top = tree.roots.length === 1 && tree.roots[0].kids.length ? tree.roots[0].kids : tree.roots;
     main.innerHTML = `
       <header class="kb-head"><div class="kb-head-title">
         <h1 class="kb-h1">${t("Folders")}</h1>
         <p class="kb-sub">${t("Your library by folder. Empty folders are hidden.")}</p>
-      </div></header>
-      ${roomsHtml((tree.roots.length === 1 && tree.roots[0].kids.length ? tree.roots[0].kids : tree.roots).filter((n) => hiddenNames() || !roomHidden(n)))}`;
+      </div><div class="kb-head-tools">${menuBtn()}</div></header>
+      ${roomsHtml(top.filter((n) => hiddenNames() || !roomHidden(n)))}`;
+    // ("In the menu" for the folders the menu lists at the top – the same ones, or the one top folder's)
+    main.querySelector("[data-menupick]").onclick = () => menuDialog(t("Folders in the menu"), tree.roots.length === 1 ? [tree.roots[0], ...tree.roots[0].kids] : tree.roots);
     const stopCounts = fillRoomCounts(main, tree);
     const stopCov = fillRoomCovers(main);
     return () => {
@@ -148,6 +265,7 @@ export async function render(main, params, query) {
   if (node.tvid || tree.unc) kinds.push("scene"); // (a big library isn't counted: both kinds are offered)
   if (node.timg || tree.unc) kinds.push("image");
   kinds.push("gallery");
+  if ((node.tvid && node.timg) || tree.unc) kinds.push("both"); // videos and pictures in one list
   const initial = (deep ? node.tvid >= node.timg : node.vid >= node.img) && node.tvid ? "scene" : node.timg ? "image" : "scene";
 
   main.innerHTML = `
@@ -162,37 +280,44 @@ export async function render(main, params, query) {
       </div>
       <div class="kb-head-tools">
         <span data-hidebox></span>
+        ${node.kids.length ? menuBtn() : ""}
         ${node.kids.length ? `<label class="kb-switch" title="${t("Also show content from subfolders")}"><input type="checkbox" data-deep${deep ? " checked" : ""}><i></i><span class="kb-lab-t">${t("Include subfolders")}</span></label>` : ""}
       </div>
     </header>
     ${shownKids(node).length ? `<h2 class="kb-h2">${t("Subfolders")}</h2>${roomsHtml(shownKids(node))}<h2 class="kb-h2">${t("In this folder")}</h2>` : ""}
     <section data-browser></section>`;
 
-  // Hide this folder / show it again
+  // Hide this folder / where it is hidden (a choice of places, hideDialog above)
   const hideBox = main.querySelector("[data-hidebox]");
   const paintHide = () => {
     const own = hiddenItems().find((x) => normPath(x.path) === normPath(node.path));
     const up = !own && hiddenEntryOf(node.path);
+    const upAll = up && placesOf(up).length === PLACE_KEYS.length;
+    const hideBtn = `<button class="kb-btn" data-hide="on" title="${esc(t("Choose where its content shouldn't show up"))}">${icon("eyeoff")}<span>${t("Hide this folder")}</span></button>`;
     hideBox.innerHTML = own
-      ? `<button class="kb-btn is-ghost" data-hide="off" title="${esc(t("Its content shows up on the other pages again"))}">${icon("eyeoff")}<span>${t("Hidden – show it again")}</span></button>`
+      ? `<button class="kb-btn is-ghost" data-hide="edit" title="${esc(t("Change where it is hidden, or show it again"))}">${icon("eyeoff")}<span>${esc(placesOf(own).length === PLACE_KEYS.length ? t("Hidden everywhere") : t("Hidden: {where}", { where: whereText(own) }))}</span></button>`
       : up
-      ? `<span class="kb-hint" title="${esc(up.path)}">${icon("eyeoff")} ${t("Hidden with {name}", { name: up.name })}</span>`
-      : `<button class="kb-btn" data-hide="on" title="${esc(t("Its content won't show up on any other page"))}">${icon("eyeoff")}<span>${t("Hide this folder")}</span></button>`;
+      ? `<span class="kb-hint" title="${esc(up.path)}">${icon("eyeoff")} ${esc(upAll ? t("Hidden with {name}", { name: up.name }) : t("Hidden with {name}: {where}", { name: up.name, where: whereText(up) }))}</span>${upAll ? "" : " " + hideBtn}`
+      : hideBtn;
   };
   paintHide();
   hideBox.onclick = async (e) => {
     const b = e.target.closest("[data-hide]");
     if (!b) return;
+    const own = hiddenItems().find((x) => normPath(x.path) === normPath(node.path));
+    const r = await hideDialog(node, own);
+    if (!r) return;
     try {
-      if (b.dataset.hide === "on") {
-        const r = await confirmDialog({ title: t("Hide this folder?"), text: t("Everything in it and in its subfolders stops showing up on every page – scenes, images, galleries, markers, search, the home page. It only shows here, when you open the folder. You can show it again here or in Settings."), ok: t("Hide it") });
-        if (!r.ok) return;
-        await saveHidden({ items: [...hiddenItems(), { id: node.id, path: node.path, name: node.name }], names: hiddenState().names });
-        openFolder(node.path); // (this page keeps showing it)
-        toast(t("Hidden. It only shows when you open this folder."));
-      } else {
-        await saveHidden({ items: hiddenItems().filter((x) => normPath(x.path) !== normPath(node.path)), names: hiddenState().names });
+      const others = hiddenItems().filter((x) => normPath(x.path) !== normPath(node.path));
+      if (r.show) {
+        await saveHidden({ items: others, names: hiddenState().names });
         toast(t("Shown on all pages again."));
+      } else {
+        const entry = { id: node.id, path: node.path, name: node.name };
+        if (r.from) entry.from = r.from;
+        await saveHidden({ items: [...others, entry], names: hiddenState().names });
+        openFolder(node.path); // (this page keeps showing it)
+        toast(r.from ? t("Hidden: {where}. It always shows when you open this folder.", { where: whereText(entry) }) : t("Hidden. It only shows when you open this folder."));
       }
     } catch (err) {
       errorToast(err, "Hidden folders");
@@ -200,6 +325,8 @@ export async function render(main, params, query) {
     paintHide();
   };
 
+  const mp = main.querySelector("[data-menupick]"); // (which subfolders the menu lists)
+  if (mp) mp.onclick = () => menuDialog(t("Subfolders of “{name}” in the menu", { name: node.name }), node.kids);
   const stopCovers = fillRoomCovers(main);
   const stopCounts = fillRoomCounts(main, tree);
   if (tree.unc) {

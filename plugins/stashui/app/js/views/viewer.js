@@ -84,7 +84,8 @@ export async function render(host, params) {
   const L = list();
   const pos = posNow();
   // one counter across the whole list (Stash 0.32 does the same): the total comes from the query, not from what is loaded so far
-  const all = ctx.hang && ctx.hang.count > L.length ? ctx.hang.count : L.length;
+  const total = ctx.kindCount ? ctx.kindCount.image : ctx.hang && ctx.hang.count; // (in a mixed list, the pictures)
+  const all = total > L.length ? total : L.length;
   $("[data-counter]").textContent = all > 1 && pos >= 0 ? `${pos + 1} / ${all}${ctx.hang && !ctx.hang.done && ctx.hang.count == null ? "+" : ""}` : "";
   $("[data-prev]").hidden = !(pos > 0);
   $("[data-next]").hidden = !(pos >= 0 && (pos < L.length - 1 || (ctx.hang && !ctx.hang.done)));
@@ -180,8 +181,10 @@ export async function render(host, params) {
     let L2 = list();
     let i = posNow() + dir;
     // At the end of the loaded list: load more
-    if (dir > 0 && i >= L2.length && ctx.hang && !ctx.hang.done) {
-      await ctx.hang.more();
+    // (a mixed list, the Both tab, can have a page without pictures – load on until there is one)
+    for (let n = 0; dir > 0 && i >= L2.length && ctx.hang && !ctx.hang.done && n < 20; n++) {
+      if (ctx.hang.busy) await new Promise((r) => setTimeout(r, 100));
+      else await ctx.hang.more();
       L2 = list();
     }
     const it = L2[i];

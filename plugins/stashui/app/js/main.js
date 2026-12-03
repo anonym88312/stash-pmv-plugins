@@ -8,7 +8,7 @@ import { isLarge } from "./scale.js";
 import { applyTheme, initAmbient } from "./theme.js";
 import { LATEST } from "./changelog.js";
 import { visibleRail, navIcon } from "./railcfg.js";
-import { lockAll, roomHidden } from "./hidden.js";
+import { lockAll, roomHidden, normPath } from "./hidden.js";
 
 applyTheme(); // chosen colors before anything is drawn
 initAmbient();
@@ -246,6 +246,20 @@ async function mountBase(r, main, seq) {
 // ---------- Navigation rail ----------
 
 const folderOpen = new Set(store.get("folderOpen", []));
+// ─── the menu's folder list ───
+// The way to the folder whose page is open opens by itself while you are in it and closes again when you leave (it used
+// to stay open, and the next arrow you tapped kept it for good – so it is cleared once, folderOpen2). A folder can also
+// leave the menu: "In the menu" on its parent's page (or on the Folders page) picks which subfolders show; the one you
+// are in shows anyway. menuSkip: the paths of the folders left out (this browser).
+if (!store.get("folderOpen2", false)) {
+  folderOpen.clear();
+  store.set("folderOpen", []);
+  store.set("folderOpenInit", false); // (a single top folder opens again, as on a first visit)
+  store.set("folderOpen2", true);
+}
+let autoOpen = new Set(); // opened because the open folder lies inside
+let autoFor; // the folder that was for
+window.addEventListener("stash:menu-folders", () => renderTree());
 
 // Group headings fold their group away (remembered) – handy with many plugins under Extensions
 const railClosed = new Set(store.get("railClosed", []));
@@ -335,7 +349,10 @@ function bindRail(rail) {
     if (c) {
       e.preventDefault();
       const id = c.dataset.fold;
-      folderOpen.has(id) ? folderOpen.delete(id) : folderOpen.add(id);
+      if (folderOpen.has(id) || autoOpen.has(id)) {
+        folderOpen.delete(id);
+        autoOpen.delete(id); // (closed by hand while inside)
+      } else folderOpen.add(id);
       store.set("folderOpen", [...folderOpen]);
       renderTree();
       return;
@@ -523,25 +540,26 @@ async function renderTree() {
     store.set("folderOpenInit", true);
     store.set("folderOpen", [...folderOpen]);
   }
-  // Expand the path to the active folder automatically
-  if (activeId) {
-    let n = treeData.nodes.get(activeId);
-    while (n && n.parent) {
-      folderOpen.add(n.parent);
-      n = treeData.nodes.get(n.parent);
-    }
+  // Expand the path to the active folder automatically (only while it is open, see autoOpen)
+  if (activeId !== autoFor) {
+    autoFor = activeId;
+    autoOpen = new Set();
+    for (let n = activeId && treeData.nodes.get(activeId); n && n.parent; n = treeData.nodes.get(n.parent)) autoOpen.add(n.parent);
   }
+  const skip = new Set(store.get("menuSkip", [])); // (folders left out of the menu)
+  const listed = (k) => !roomHidden(k, "folders") && (!skip.has(normPath(k.path)) || k.id === activeId || autoOpen.has(k.id));
   const row = (n, d) => {
-    const open = folderOpen.has(n.id);
-    const caret = n.kids.length
+    const open = folderOpen.has(n.id) || autoOpen.has(n.id);
+    const kids = n.kids.filter(listed); // (an arrow only when something is listed under it)
+    const caret = kids.length
       ? `<button class="kb-tree-caret${open ? " is-open" : ""}" data-fold="${n.id}" aria-label="${open ? t("Collapse") : t("Expand")}" aria-expanded="${open}">▸</button>`
       : '<span class="kb-tree-caret"></span>';
     return (
       `<div class="kb-tree-row" style="--d:${d}">${caret}<a href="#/folder/${n.id}" class="${n.id === activeId ? "is-active" : ""}" title="${esc(n.path)}">${esc(n.name)}</a></div>` +
-      (open ? n.kids.filter((k) => !roomHidden(k)).map((k) => row(k, d + 1)).join("") : "")
+      (open ? kids.map((k) => row(k, d + 1)).join("") : "")
     );
   };
-  box.innerHTML = treeData.roots.filter((r) => !roomHidden(r)).map((r) => row(r, 0)).join("");
+  box.innerHTML = treeData.roots.filter(listed).map((r) => row(r, 0)).join(""); // (the "Folders" place of hidden folders, and menuSkip)
 }
 // (a hidden folder is in the menu only while its own page is open)
 ["stash:hidden-changed", "stash:hidden-opened"].forEach((ev) => window.addEventListener(ev, () => renderTree()));

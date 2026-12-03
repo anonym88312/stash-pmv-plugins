@@ -2,7 +2,7 @@
 
 import { t, locale } from "./i18n.js";
 import { LARGE_SCENES, LARGE_IMAGES, largeNow } from "./scale.js";
-import { hideQuery, isHiddenRoot, holdsHidden } from "./hidden.js";
+import { hideQuery, isHiddenRoot, holdsHidden, placeNow } from "./hidden.js";
 import { caps } from "./caps.js";
 
 // Requests of the page you're on stop when you leave it (a long query for a page nobody looks at any more
@@ -49,7 +49,7 @@ function heavyDone() {
 // opts.raw: nothing is left out (the folder counting needs the hidden folders too – see hidden.js)
 export async function gql(query, variables, opts) {
   if (!(opts && opts.raw)) {
-    const h = hideQuery(query, variables);
+    const h = hideQuery(query, variables, placeNow()); // (Stash UI's own requests count for the page on screen)
     query = h.query;
     variables = h.variables;
   }

@@ -570,4 +570,10 @@ export default {
   "scenes": "cảnh",
   "performers": "diễn viên",
   "Push category (qBittorrent, case sensitive)": "Danh mục khi đẩy (qBittorrent, phân biệt hoa thường)",
+  "Torrent search": "Tìm torrent",
+  "Both (merged)": "Cả hai (gộp)",
+  "Prowlarr URL (its page address, without /api)": "URL Prowlarr (địa chỉ trang, không có /api)",
+  "Prowlarr API key": "Khóa API Prowlarr",
+  "Searching: ": "Đang tìm: ",
+  "Searching": "Đang tìm",
 };

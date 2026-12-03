@@ -38,6 +38,44 @@ export function setHiddenState(next, quiet) {
 export const normPath = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const inside = (path, base) => path === base || path.startsWith(base + "/");
 
+// ─── where a folder is hidden ───
+// An entry can name the places it is hidden from (`from`: keys of PLACES, plus "plugins" and "other"); an entry without
+// `from` is hidden everywhere, as before (also how an older Stash UI, or the PMV Generator's own copy of this file,
+// reads every entry – they hide more, never less). A request counts for the page you are on, by Stash UI's address; a
+// scene or image opened over a page counts as that page. "plugins": a request that isn't Stash UI's own (Media Storm's
+// stage, RedTok, Media Storm's panel in classic Stash or over a page of Stash UI – they use this file too, through
+// hideQuery without a place). "other": a page of Stash UI not listed here.
+export const PLACES = [
+  ["home", /^$/], ["foryou", /^foryou/], ["search", /^search/],
+  ["scenes", /^scenes/], ["images", /^images/], ["galleries", /^galler/], ["videofolders", /^video-folders/], ["studios", /^studios?(\/|$)/],
+  ["groups", /^groups?(\/|$)/], ["performers", /^performers?(\/|$)/], ["tags", /^tags?(\/|$)/], ["folders", /^folders?(\/|$)/],
+  ["queue", /^queue/], ["playlists", /^playlists/], ["interactive", /^interactive/], ["markers", /^markers/], ["history", /^history/],
+  ["versus", /^versus/], ["editor", /^editor/],
+  ["stats", /^stats/], ["duplicates", /^duplicates/], ["tagger", /^tagger/], ["sharing", /^sharing/],
+];
+export const PLACE_KEYS = PLACES.map((x) => x[0]).concat(["plugins", "other"]);
+const OVERLAY = /^(scene|image)\/\d+/; // the player and the image viewer sit on top of a page
+const routeNow = () => (typeof location === "undefined" ? "" : String(location.hash || "").replace(/^#\/?/, "").split("?")[0]);
+let baseRoute = OVERLAY.test(routeNow()) ? "" : routeNow(); // (opened straight away, the player has the home page under it)
+if (typeof window !== "undefined") {
+  const track = () => {
+    const r = routeNow();
+    if (!OVERLAY.test(r)) baseRoute = r;
+  };
+  window.addEventListener("hashchange", track);
+  window.addEventListener("popstate", track);
+}
+export function placeNow() {
+  if (typeof document === "undefined" || !document.getElementById("rail")) return "plugins";
+  let r = routeNow();
+  if (OVERLAY.test(r)) r = baseRoute;
+  else baseRoute = r; // (an address changed without an event – replaceState – is caught here)
+  const p = PLACES.find(([, re]) => re.test(r));
+  return p ? p[0] : "other";
+}
+// is this entry hidden in that place?
+export const hidesIn = (x, place) => !Array.isArray(x.from) || x.from.includes(place);
+
 // the hidden folder that holds this path (or is it); null if none
 export function hiddenEntryOf(path) {
   const p = normPath(path);
@@ -48,20 +86,22 @@ export const isHiddenPath = (path) => !!hiddenEntryOf(path);
 export const entryOpen = (e) => opened.has(normPath(e.path));
 
 // A folder that's hidden (or lies in one) and isn't open right now – it must not be listed in menus, on the home page …
-export function roomHidden(node) {
+// (hidden in that place – the page you are on unless named)
+export function roomHidden(node, place) {
   const p = normPath(node.path);
-  return state.items.some((x) => inside(p, normPath(x.path)) && !opened.has(normPath(x.path)));
+  const at = place || placeNow();
+  return state.items.some((x) => inside(p, normPath(x.path)) && !opened.has(normPath(x.path)) && hidesIn(x, at));
 }
 
 // exactly this folder is hidden (not just something inside one) – its numbers don't count for the folders above it
-export const isHiddenRoot = (node) => state.items.some((x) => normPath(x.path) === normPath(node.path));
+export const isHiddenRoot = (node, place = "folders") => state.items.some((x) => normPath(x.path) === normPath(node.path) && hidesIn(x, place)); // (hidden from the folder lists)
 // a folder above a hidden one: stays in the tree (even if nothing else is in it) while hidden folders are listed – otherwise the hidden one couldn't be reached
 export const holdsHidden = (node) => {
   const p = normPath(node.path);
   return state.names && state.items.some((x) => inside(normPath(x.path), p));
 };
 // the subfolders to list: the hidden ones only when they're listed on the Folders page or their folder is open
-export const shownKids = (node) => node.kids.filter((k) => state.names || !roomHidden(k));
+export const shownKids = (node) => node.kids.filter((k) => state.names || !roomHidden(k, "folders")); // ("folders")
 
 // The page of this folder is open: the hidden folders that hold it show their content now (only while this page is up)
 export function openFolder(path) {
@@ -76,7 +116,7 @@ export function lockAll() {
 }
 
 // ids of the folders left out right now
-export const activeIds = () => state.items.filter((x) => x.id && !opened.has(normPath(x.path))).map((x) => String(x.id));
+export const activeIds = (place) => state.items.filter((x) => x.id && !opened.has(normPath(x.path)) && hidesIn(x, place || placeNow())).map((x) => String(x.id)); // (per place)
 
 // ---------- Leaving them out of a request ----------
 
@@ -140,8 +180,10 @@ function literals(q, ids) {
 }
 
 // { query, variables } the way Stash should get them: without what's in the hidden folders
-export function hideQuery(query, variables) {
-  const ids = activeIds();
+// place: the page Stash UI's own requests count for (api.js gives it). Called without one – Media Storm, RedTok, also
+// when Media Storm's panel is open over a page of Stash UI – the request counts for "plugins" (Other plugins).
+export function hideQuery(query, variables, place) {
+  const ids = activeIds(place || "plugins");
   if (!ids.length || !/\bfind(Scenes|Images|Galleries|SceneMarkers)\b/.test(query)) return { query, variables };
   let vars = variables;
   const re = /\$(\w+)\s*:\s*(SceneFilterType|ImageFilterType|GalleryFilterType|SceneMarkerFilterType)\b/g;

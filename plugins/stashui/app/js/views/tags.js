@@ -58,8 +58,36 @@ export async function render(main, params, query) {
     [x.scene_count ? plural(x.scene_count, "scene", "scenes") : "", x.image_count ? plural(x.image_count, "image", "images") : "", x.gallery_count ? plural(x.gallery_count, "gallery", "galleries") : ""].filter(Boolean).join(t(", ")) || t("empty");
   const cardHtml = (x) => {
     const pic = x.image_path && !/default=true/.test(x.image_path);
-    return `<a class="kb-tagcard" href="#/tag/${x.id}" data-tid="${x.id}"><span class="kb-tagcard-pic">${pic ? `<img alt="" loading="lazy" decoding="async" src="${esc(x.image_path)}">` : `<i>${esc(Array.from(x.name)[0] || "#")}</i>`}</span><span class="kb-tagcard-info"><b>${esc(x.name)}</b><small>${esc(counts(x))}</small></span></a>`;
+    return `<a class="kb-tagcard" href="#/tag/${x.id}" data-tid="${x.id}"><span class="kb-tagcard-pic">${pic ? `<img alt="" loading="lazy" decoding="async" data-tagpic src="${esc(x.image_path)}">` : `<i>${esc(Array.from(x.name)[0] || "#")}</i>`}</span><span class="kb-tagcard-info"><b>${esc(x.name)}</b><small>${esc(counts(x))}</small></span></a>`;
   };
+
+  // A tag picture that is a video (some tag-image plugins set one): an <img> can't show it, so it becomes a video that
+  // plays by itself while its card is in sight (with previews switched off it stays a still)
+  const inSight = window.IntersectionObserver
+    ? new IntersectionObserver((list) => list.forEach((en) => (en.isIntersecting && previewsOn() ? en.target.play().catch(() => {}) : en.target.pause())), { threshold: 0.2 })
+    : null;
+  $("[data-list]").addEventListener(
+    "error",
+    (e) => {
+      const img = e.target;
+      if (img.tagName !== "IMG" || !img.hasAttribute("data-tagpic")) return;
+      const v = document.createElement("video");
+      v.className = "kb-tagcard-video";
+      v.muted = v.loop = v.playsInline = true;
+      v.preload = "metadata";
+      v.addEventListener("error", () => {
+        // neither a picture nor a video: the first letter, as for a tag without one
+        const i = document.createElement("i");
+        i.textContent = Array.from(v.closest(".kb-tagcard").querySelector("b").textContent)[0] || "#";
+        v.replaceWith(i);
+      });
+      v.src = img.getAttribute("src") + (previewsOn() ? "" : "#t=0.1");
+      img.replaceWith(v);
+      if (inSight) inSight.observe(v);
+      else if (previewsOn()) v.play().catch(() => {});
+    },
+    true // (media errors don't bubble)
+  );
 
   async function load() {
     paintView();
@@ -67,6 +95,7 @@ export async function render(main, params, query) {
       const r = await findTags($("[data-q]").value.trim(), -1, $("[data-sort]").value);
       const list = r.tags.filter((x) => x.id !== app.favId);
       $("[data-sub]").textContent = plural(list.length, "tag", "tags");
+      if (inSight) inSight.disconnect(); // (the cards are drawn anew)
       $("[data-list]").innerHTML = list.length
         ? store.get("tagCards", false)
           ? list.map(cardHtml).join("")
@@ -98,7 +127,7 @@ export async function render(main, params, query) {
   const stopHover = () => {
     clearTimeout(hoverTimer);
     if (hoverEl) {
-      const v = hoverEl.querySelector("video, .kb-tagcard-anim");
+      const v = hoverEl.querySelector(".kb-tagcard-hover, .kb-tagcard-anim");
       if (v) v.remove();
       hoverEl.classList.remove("is-previewing");
     }
@@ -106,7 +135,7 @@ export async function render(main, params, query) {
   };
   $("[data-list]").addEventListener("pointerover", (e) => {
     const c = e.target.closest(".kb-tagcard");
-    if (!c || c === hoverEl || e.pointerType === "touch" || !previewsOn()) return;
+    if (!c || c === hoverEl || e.pointerType === "touch" || !previewsOn() || c.querySelector(".kb-tagcard-video")) return; // (a video picture moves already)
     stopHover();
     hoverEl = c;
     hoverTimer = setTimeout(async () => {
@@ -116,6 +145,7 @@ export async function render(main, params, query) {
       let el;
       if (m.stream) {
         el = document.createElement("video");
+        el.className = "kb-tagcard-hover";
         el.muted = !store.get("previewSound", true);
         el.loop = el.playsInline = true;
         el.src = m.stream;

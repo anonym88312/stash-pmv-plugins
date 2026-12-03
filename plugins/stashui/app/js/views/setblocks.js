@@ -13,6 +13,8 @@ import { themeHtml, bindTheme } from "../theme.js";
 import { interactiveConfig, saveInteractiveConfig, testHandy, runBackend } from "../interactive.js";
 import { hiddenItems, hiddenState, hiddenNames } from "../hidden.js";
 import { saveHidden } from "../hiddensync.js";
+import { placesOf, whereText } from "../hideplaces.js";
+import { PLACE_KEYS } from "../hidden.js";
 import { typeInfo, fieldHtml, readFields } from "../forms.js";
 
 const saved = () => toast(t("Saved"), "ok");
@@ -204,14 +206,14 @@ export const BLOCKS = {
 
   // ---- hidden folders
   hidden: {
-    html: () => row("Hidden folders", "What lies in a hidden folder shows up on no page – only when you open the folder itself. Hide a folder on its page (Folders → open it → “Hide this folder”). Numbers such as the scene count of a performer or tag may still include it.", `<div class="kb-hidden-list" data-hiddenlist></div>`, "kb-set-col"),
+    html: () => row("Hidden folders", "What lies in a hidden folder doesn't show up on the pages you chose for it (all of them, unless you picked some) – it always shows when you open the folder itself. Hide a folder on its page (Folders → open it → “Hide this folder”), where you can also change the places. Numbers such as the scene count of a performer or tag may still include it.", `<div class="kb-hidden-list" data-hiddenlist></div>`, "kb-set-col"), // (the places)
     bind(el) {
       const list = el.querySelector("[data-hiddenlist]");
       const paint = () => {
         const items = hiddenItems();
         list.innerHTML = items.length
           ? items
-              .map((x, i) => `<div class="kb-hrow"><span class="kb-hrow-name"><b>${esc(x.name)}</b><small>${esc(x.path)}</small></span><span class="kb-set-btns">${x.id ? `<a class="kb-btn" href="#/folder/${esc(x.id)}">${t("Open")}</a>` : `<small>${t("Not found in Stash")}</small>`}<button type="button" class="kb-btn" data-unhide="${i}">${t("Show again")}</button></span></div>`)
+              .map((x, i) => `<div class="kb-hrow"><span class="kb-hrow-name"><b>${esc(x.name)}</b><small>${esc(x.path)}</small><small data-where>${esc(placesOf(x).length === PLACE_KEYS.length ? t("Hidden everywhere") : t("Hidden: {where}", { where: whereText(x) }))}</small></span><span class="kb-set-btns">${x.id ? `<a class="kb-btn" href="#/folder/${esc(x.id)}">${t("Open")}</a>` : `<small>${t("Not found in Stash")}</small>`}<button type="button" class="kb-btn" data-unhide="${i}">${t("Show again")}</button></span></div>`)
               .join("")
           : `<small class="kb-hint">${t("No folder is hidden.")}</small>`;
       };

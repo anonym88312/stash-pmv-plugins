@@ -562,4 +562,10 @@ export default {
   "scenes": "Szenen",
   "performers": "Darsteller",
   "Push category (qBittorrent, case sensitive)": "Kategorie beim Senden (qBittorrent, Groß/Klein beachten)",
+  "Torrent search": "Torrent-Suche",
+  "Both (merged)": "Beide (zusammengeführt)",
+  "Prowlarr URL (its page address, without /api)": "Prowlarr-Adresse (die Seitenadresse, ohne /api)",
+  "Prowlarr API key": "Prowlarr-API-Schlüssel",
+  "Searching: ": "Suche: ",
+  "Searching": "Suche",
 };

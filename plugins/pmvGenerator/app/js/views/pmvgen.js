@@ -56,6 +56,8 @@ const DEFAULTS = {
   stageAfterDrop: false, // the next stage starts after each drop (instead of equal stretches of the song)
   perfs: [], // performer ids
   perfMode: "all",
+  tpMode: "all", // tags and performers: both must match | either is enough
+  equal: "off", // several performers or tags: by number of clips | "perfs" / "tags" take turns, however many clips they have
   minRating: "0", // rating100: 0 = any
   minLen: "0", // scenes at least … seconds
   maxRes: "any", // any | 720 | 1080 | 1440 – lower runs smoother
@@ -420,6 +422,14 @@ export function render(main) {
             </div>
             <span class="kb-lab-t" data-perfwrap>Performers</span>
             <div class="kb-pmvg-perfs" data-perfs data-perfwrap></div>
+            <div data-tpwrap hidden>
+              <span class="kb-lab-t">Tags and performers</span>
+              <div class="kb-seg kb-pmvg-small" data-seg="tpMode"><button type="button" data-v="all" title="A clip needs the tags and the performers">Both must match</button><button type="button" data-v="any" title="Clips with the tags come, and clips of the performers">Either is enough</button></div>
+            </div>
+            <div data-equalwrap hidden>
+              <span class="kb-lab-t">How often each one comes</span>
+              <div class="kb-seg kb-pmvg-small" data-seg="equal"><button type="button" data-v="off" title="Random order – whoever has more clips comes more often">By number of clips</button><button type="button" data-v="perfs" title="The picked performers take turns, even one with only a few clips (they repeat)">Performers equally</button><button type="button" data-v="tags" title="The picked tags take turns, even one with only a few clips (they repeat)">Tags equally</button></div>
+            </div>
             ${sw("fav", "Favorites only", "")}
           </div>
           <div class="kb-pmvg-block">
@@ -794,6 +804,14 @@ export function render(main) {
     $("[data-pulsebox]").hidden = !S.fx.zoom;
     $("[data-fsbox]").hidden = !S.fsOn;
     $("[data-seg=tagMode]").hidden = (S.stagesOn ? S.stages.length : S.tags.length) < 2;
+    const nTags = tagCount(S);
+    $("[data-tpwrap]").hidden = !(nTags && S.perfs.length);
+    $("[data-equalwrap]").hidden = nTags < 2 && S.perfs.length < 2;
+    $("[data-seg=equal] [data-v=perfs]").hidden = S.perfs.length < 2;
+    $("[data-seg=equal] [data-v=tags]").hidden = nTags < 2;
+    // (a choice that can't apply right now shows as "By number of clips")
+    const eq = (S.equal === "perfs" && S.perfs.length > 1) || (S.equal === "tags" && nTags > 1) ? S.equal : "off";
+    main.querySelectorAll("[data-seg=equal] [data-v]").forEach((b) => b.classList.toggle("is-on", b.dataset.v === eq));
     $("[data-markerwrap]").hidden = S.source !== "marker";
     // (markers start at their marker and images have no timeline – "Follow the scenes' timeline" would do nothing)
     $("[data-seqwrap]").style.display = S.source === "marker" || S.source === "image" ? "none" : "";
@@ -870,7 +888,7 @@ export function render(main) {
     const plName = S.clipFrom === "playlist" ? (pls.find((p) => p.id === S.clipList) || {}).name : null;
     const fromName = { versus: "Your Versus top scenes", watched: "Your most watched scenes" }[S.clipFrom];
     $("[data-sum]").innerHTML = [
-      `<li><b>Clips</b>${S.rgPct >= 100 ? "RedGifs only" : fromName ? fromName : plName ? `Playlist “${esc(plName)}”` : `${esc(src)} ${esc(where)}${S.stagesOn ? ` · ${S.stages.length} tag stages` : S.tags.length ? ` · ${S.tags.length} Tags${S.tags.length > 1 && S.tagMode === "any" ? " (any)" : ""}` : ""}${S.mainTags.length ? ` · ${S.mainTags.length} main ${S.mainTags.length === 1 ? "tag" : "tags"}` : ""}${S.perfs.length ? ` · ${S.perfs.length} ${S.perfs.length === 1 ? "performer" : "performers"}` : ""}${S.fav ? " · favorites only" : ""}${+S.minRating ? ` · ★${S.minRating / 20}+` : ""}${+S.minLen ? ` · ≥ ${S.minLen / 60} min` : ""}${S.maxRes !== "any" ? ` · ≤ ${S.maxRes}p` : ""}`}${S.rgPct > 0 && S.rgPct < 100 ? ` · RedGifs ${S.rgPct} %` : ""}${S.rgPct > 0 ? ` (${esc(S.rgPicks.length ? S.rgPicks.map(rg.pickLabel).join(", ") : "trending")})` : ""}</li>`,
+      `<li><b>Clips</b>${S.rgPct >= 100 ? "RedGifs only" : fromName ? fromName : plName ? `Playlist “${esc(plName)}”` : `${esc(src)} ${esc(where)}${S.stagesOn ? ` · ${S.stages.length} tag stages` : S.tags.length ? ` · ${S.tags.length} Tags${S.tags.length > 1 && S.tagMode === "any" ? " (any)" : ""}` : ""}${S.mainTags.length ? ` · ${S.mainTags.length} main ${S.mainTags.length === 1 ? "tag" : "tags"}` : ""}${S.perfs.length ? ` · ${S.perfs.length} ${S.perfs.length === 1 ? "performer" : "performers"}` : ""}${S.tpMode === "any" && tagCount(S) && S.perfs.length ? " · tags or performers" : ""}${S.equal === "perfs" && S.perfs.length > 1 ? " · performers equally" : S.equal === "tags" && tagCount(S) > 1 ? " · tags equally" : ""}${S.fav ? " · favorites only" : ""}${+S.minRating ? ` · ★${S.minRating / 20}+` : ""}${+S.minLen ? ` · ≥ ${S.minLen / 60} min` : ""}${S.maxRes !== "any" ? ` · ≤ ${S.maxRes}p` : ""}`}${S.rgPct > 0 && S.rgPct < 100 ? ` · RedGifs ${S.rgPct} %` : ""}${S.rgPct > 0 ? ` (${esc(S.rgPicks.length ? S.rgPicks.map(rg.pickLabel).join(", ") : "trending")})` : ""}</li>`,
       `<li><b>Selection</b>${clipOpts.length ? esc(clipOpts.join(", ")) : "random"}</li>`,
       `<li><b>Cutting</b>${esc(tabSum.cut)}</li>`,
       `<li><b>Effects</b>${fxOn} on${S.look !== "none" ? " · look " + esc(look) : ""}</li>`,
@@ -899,7 +917,7 @@ export function render(main) {
       save();
       paintSegs();
       if (key === "clipFrom") paintClipFrom();
-      if (["source", "shape", "tagMode", "minRating", "minLen", "maxRes", "clipFrom"].includes(key)) {
+      if (["source", "shape", "tagMode", "tpMode", "equal", "minRating", "minLen", "maxRes", "clipFrom"].includes(key)) {
         updateCount();
         paintSummary();
       }
@@ -1036,6 +1054,7 @@ export function render(main) {
       S.perfs = ids;
       S.perfMode = any ? "any" : "all";
       save();
+      paintSegs();
       paintSummary();
       updateCount();
     },
@@ -1360,7 +1379,13 @@ export function render(main) {
     const el = $("[data-count]");
     try {
       const count = async (spec) =>
-        spec.ids ? [spec.ids.length] : spec.idsBy ? spec.kinds.map((k) => spec.idsBy[k].length) : Promise.all(spec.kinds.map((k) => (k === "marker" ? countMarkers(spec.filter(k)) : countItems(k, spec.filter(k)))));
+        spec.ids ? [spec.ids.length] : spec.idsBy ? spec.kinds.map((k) => spec.idsBy[k].length) : Promise.all(spec.kinds.map(async (k) => {
+          if (k !== "marker") return countItems(k, spec.filter(k));
+          if (!spec.either) return countMarkers(spec.filter(k));
+          // markers, tags or performers: both lists, without counting twice what's in both
+          const [a, b, both] = await Promise.all([...spec.either, spec.filter(k)].map(countMarkers));
+          return a + b - both;
+        }));
       const word = (k) => (k === "scene" ? "scenes" : k === "marker" ? "markers" : "images");
       if (stagesActive(S)) {
         const per = await Promise.all(stageList(S).list.map(async (_, i) => (await count(await clipSpec(stageSettings(S, i)))).reduce((a, b) => a + b, 0)));
@@ -2852,17 +2877,50 @@ async function clipSpec(S) {
       m.tags = { value: [...S.tags], modifier: S.tagMode === "any" && S.tags.length > 1 ? "INCLUDES" : "INCLUDES_ALL", depth: S.markerSub === false ? 0 : -1 };
       if (S.xtags.length) m.tags.excludes = S.xtags;
     }
-    return { kinds: ["marker"], filter: () => m };
+    // Tags or performers: Stash can't ask that of markers in one filter – two lists (clipParts), here for the count
+    const either = eitherOf(S) ? await Promise.all(eitherParts(S).map(async (p) => (await clipSpec(p)).filter("marker"))) : null;
+    return { kinds: ["marker"], filter: () => m, either };
   }
   const kinds = S.source === "both" ? ["scene", "image"] : [S.source];
   if (mustTags(S, favId).length && anyTags(S).length > 1) {
     // Stash can't ask "all of these and any of those" in one filter (a second tag condition is ignored or empties
     // the result) – so the items with the main tags are listed with their tags and picked here, then asked by id
     const idsBy = {};
-    for (const k of kinds) idsBy[k] = await pickByTags(k, S, favId);
+    for (const k of kinds) {
+      if (!eitherOf(S)) idsBy[k] = await pickByTags(k, S, favId);
+      else {
+        // tags or performers: those with the tags, and those of the performers
+        const [byTags, byPerfs] = eitherParts(S);
+        idsBy[k] = [...new Set([...(await pickByTags(k, byTags, favId)), ...(await listIds(k, buildFilter(k, byPerfs, favId)))])];
+      }
+    }
     return { kinds, filter: () => ({}), idsBy };
   }
   return { kinds, filter: (k) => buildFilter(k, S, favId) };
+}
+
+// How many tags are picked (with tag stages: in the stage with the most)
+const tagCount = (S) => (S.stagesOn ? Math.max(0, ...[...(S.stages || []), S.stageFin || {}].map((st) => (st.tags || []).length)) : S.tags.length);
+// "Either is enough": a clip with the tags, or of the performers
+const eitherOf = (S) => S.tpMode === "any" && S.clipFrom === "filter" && S.tags.length > 0 && !!(S.perfs && S.perfs.length);
+const eitherParts = (S) => [Object.assign({}, S, { tpMode: "all", perfs: [] }), Object.assign({}, S, { tpMode: "all", tags: [] })];
+
+// The lists the clips are fetched from → [{ s: settings, grp }]. Usually one (the settings as they are). Performers or
+// tags "equally": one list per performer / tag, and they take turns (byTurn; grp = whose list). Markers with "either is
+// enough": a list with the tags and one of the performers.
+export function clipParts(S) {
+  if (S.clipFrom !== "filter") return [{ s: S }];
+  const perfs = S.perfs || [];
+  const eq = S.equal === "perfs" && perfs.length > 1 ? "perfs" : S.equal === "tags" && S.tags.length > 1 ? "tags" : "";
+  const either = eitherOf(S);
+  if (!eq) return either && S.source === "marker" ? eitherParts(S).map((s) => ({ s })) : [{ s: S }];
+  const list =
+    eq === "perfs"
+      ? perfs.map((id) => ({ grp: "p" + id, s: Object.assign({}, S, { perfs: [id], perfMode: "all" }, either ? { tpMode: "all", tags: [] } : {}) }))
+      : S.tags.map((id) => ({ grp: "t" + id, s: Object.assign({}, S, { tags: [id], tagMode: "all" }, either ? { tpMode: "all", perfs: [] } : {}) }));
+  // ("either is enough": the other side takes its turn too, as one list)
+  if (either) list.push({ grp: "other", s: eitherParts(S)[eq === "perfs" ? 0 : 1] });
+  return list;
 }
 
 // Main tags (e.g. a model) are on every clip – the other tags only count together with them
@@ -2878,6 +2936,14 @@ function seededShuffle(list, seed) {
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+}
+
+// every id a filter matches
+async function listIds(kind, f) {
+  const q = kind === "image"
+    ? `query($x: ImageFilterType) { r: findImages(image_filter: $x, filter: { per_page: -1 }) { items: images { id } } }`
+    : `query($x: SceneFilterType) { r: findScenes(scene_filter: $x, filter: { per_page: -1 }) { items: scenes { id } } }`;
+  return (await gql(q, { x: f })).r.items.map((x) => x.id);
 }
 
 const pickCache = new Map(); // filter → { at, ids } (the clips are fetched page by page – don't list everything each time)
@@ -2930,6 +2996,15 @@ const stagesActive = (S) => !!S.stagesOn && S.clipFrom === "filter" && Array.isA
 const MAX_RES = { 720: "FULL_HD", 1080: "QUAD_HD", 1440: "VR_HD" }; // "up to …" = below the next size
 
 function buildFilter(kind, S, favId) {
+  if (eitherOf(S)) {
+    // tags or performers: one filter with the tags OR one with the performers (each with everything else; folder
+    // regions are OR chains already, so the second goes to the end of the first's)
+    const [a, b] = eitherParts(S).map((p) => buildFilter(kind, p, favId));
+    let tail = a;
+    while (tail.OR) tail = tail.OR;
+    tail.OR = b;
+    return a;
+  }
   const f = {};
   const fav = S.fav && favId ? favId : null;
   const main = S.mainTags || [];
@@ -3563,7 +3638,27 @@ class Generator {
   // ---------- Clips ----------
 
   async fetchSources(P, st) {
-    const spec = await clipSpec(this.nStages > 1 ? stageSettings(this.S, st) : this.S);
+    const parts = clipParts(this.nStages > 1 ? stageSettings(this.S, st) : this.S);
+    const per = parts.length > 1 ? Math.max(12, Math.ceil(60 / parts.length)) : 60;
+    P.pages = P.pages || [];
+    const found = await Promise.all(parts.map((part, n) => this.fetchList(P, part, per, parts.length > 1 ? (P.pages[n] = P.pages[n] || { scene: 1, image: 1, marker: 1 }) : P.page)));
+    // Lists mixed in turns; the same clip from two lists comes once (not with "equally": there it belongs to both)
+    const mixed = [];
+    const seen = new Set();
+    for (let i = 0; found.some((l) => i < l.length); i++) found.forEach((l) => i < l.length && (parts[0].grp || !seen.has(l[i].key)) && (seen.add(l[i].key), mixed.push(l[i])));
+    if (!mixed.length) throw new Error("No matching clips found – loosen the filters.");
+    // Clip speed follows the music: the speed maps kept from earlier shows
+    if (this.S.paceMatch) await withTimeout(loadMaps(mixed), 3000).catch(() => {});
+    // (a new random order once every list is at its start again)
+    const start = (pg) => pg.scene === 1 && pg.image === 1 && pg.marker === 1;
+    P.seed = (parts.length > 1 ? P.pages.every(start) : start(P.page)) ? Math.floor(Math.random() * 1e8) : P.seed;
+    P.sources = mixed;
+    P.srcIdx = 0;
+  }
+
+  // One page of one list: its scenes and images (or markers), mixed. page: this list's place (moved on here)
+  async fetchList(P, part, per, page) {
+    const spec = await clipSpec(part.s);
     const kinds = spec.kinds;
     const lists = await Promise.all(
       kinds.map(async (k) => {
@@ -3575,8 +3670,8 @@ class Generator {
         if (spec.idsBy && !spec.idsBy[k].length) return [];
         // Picked ids: Stash ignores page and order when asked by id – shuffle (same seed) and page here
         const picked = spec.idsBy ? seededShuffle(spec.idsBy[k], P.seed) : null;
-        const ids = picked ? picked.slice((P.page[k] - 1) * 60, P.page[k] * 60) : spec.ids && k === "scene" ? spec.ids : null;
-        const vars = Object.assign({ f: { per_page: 60, page: P.page[k], sort: "random_" + P.seed }, x: spec.filter(k) }, ids ? { ids } : {});
+        const ids = picked ? picked.slice((page[k] - 1) * per, page[k] * per) : spec.ids && k === "scene" ? spec.ids : null;
+        const vars = Object.assign({ f: { per_page: per, page: page[k], sort: "random_" + P.seed }, x: spec.filter(k) }, ids ? { ids } : {});
         let d;
         try {
           d = await gql(q, vars);
@@ -3588,7 +3683,7 @@ class Generator {
         }
         const items = k === "marker" ? d.r.scene_markers : k === "scene" ? d.r.scenes : d.r.images;
         // Reached the end → start over with a new random order
-        P.page[k] = P.page[k] * 60 >= (picked ? picked.length : d.r.count) ? 1 : P.page[k] + 1;
+        page[k] = page[k] * per >= (picked ? picked.length : d.r.count) ? 1 : page[k] + 1;
         if (k === "marker") {
           // A marker clip: its scene, starting at the marker
           return items
@@ -3619,13 +3714,8 @@ class Generator {
     );
     // Mix scenes and images
     const mixed = [];
-    for (let i = 0; lists.some((l) => i < l.length); i++) lists.forEach((l) => i < l.length && mixed.push(l[i]));
-    if (!mixed.length) throw new Error("No matching clips found – loosen the filters.");
-    // Clip speed follows the music: the speed maps kept from earlier shows
-    if (this.S.paceMatch) await withTimeout(loadMaps(mixed), 3000).catch(() => {});
-    P.seed = P.page.scene === 1 && P.page.image === 1 && P.page.marker === 1 ? Math.floor(Math.random() * 1e8) : P.seed;
-    P.sources = mixed;
-    P.srcIdx = 0;
+    for (let i = 0; lists.some((l) => i < l.length); i++) lists.forEach((l) => i < l.length && mixed.push(part.grp ? Object.assign(l[i], { grp: part.grp }) : l[i]));
+    return mixed;
   }
 
   async nextSource(st = 0, want = null, goal = null) {
@@ -3684,6 +3774,11 @@ class Generator {
         P.fetching = P.fetching || this.fetchSources(P, st).finally(() => (P.fetching = null));
         await P.fetching;
       }
+      // Performers or tags "equally": their lists take turns
+      if (P.sources[0].grp) {
+        const next = this.byTurn(P, want);
+        if (next) return next;
+      }
       if (goal != null && !want && !tries) {
         const again = this.bySpeed(P, goal); // (clip speed follows the music)
         if (again) return again;
@@ -3716,6 +3811,33 @@ class Generator {
       // Variety: skip what was just shown or is being prepared (with a small selection, take it eventually)
       if (!this.S.variety || tries >= P.sources.length || !this.isRecent(s)) return s;
     }
+  }
+
+  // Performers or tags "equally": every list gets one clip per round (in a random order), however many clips it has.
+  // In a list: not what was just shown, then what was handed out least. → a source, or null (nothing of the wanted shape)
+  byTurn(P, want) {
+    const ok = (x) => !(this.badKeys && this.badKeys.has(x.key)) && (!want || (x.w && x.h && (want === "portrait" ? x.h > x.w : x.w >= x.h)));
+    const pool = P.sources.filter(ok);
+    if (!pool.length) return null;
+    P.round = P.round || new Set();
+    P.handed = P.handed || new Map();
+    let open = [...new Set(pool.map((x) => x.grp))].filter((g) => !P.round.has(g));
+    if (!open.length) {
+      P.round.clear();
+      open = [...new Set(pool.map((x) => x.grp))];
+    }
+    const grp = open[Math.floor(Math.random() * open.length)];
+    let best = null;
+    let low = Infinity;
+    for (const x of pool) {
+      if (x.grp !== grp) continue;
+      const sc = (this.isRecent(x) ? 1e6 + this.copies(x.key) * 1e4 + this.recent.map((m) => m.key).lastIndexOf(x.key) * 10 : 0) + (P.handed.get(x.key) || 0);
+      if (sc < low) [low, best] = [sc, x];
+    }
+    P.round.add(grp);
+    P.handed.set(best.key, (P.handed.get(best.key) || 0) + 1);
+    P.srcIdx++; // (a page's worth handed out → the lists move on)
+    return best;
   }
 
   // Markers that follow the song's timeline (Marker source): the marker that fits how far the song is.
@@ -5167,6 +5289,7 @@ class Generator {
         : S.picSame
         ? { tags: S.tags, xtags: S.xtags, tagMode: S.tagMode, perfs: S.perfs, perfMode: S.perfMode }
         : { tags: S.picTags, xtags: S.picXtags, tagMode: "any", perfs: S.picPerfs, perfMode: "any" };
+      if (P.kind === "over" || !S.picSame) who.tpMode = "all"; // (their own tags and performers: both must match, as before)
       const shape = S.picShapeSame ? S.shape : S.picShape;
       const f = buildFilter("image", Object.assign({}, S, who, { mainTags: [], fav: false, minRating: "0", maxRes: "any", shape: shape === "portrait" || shape === "landscape" ? shape : "all", folders: [], xfolders: [] }), null);
       const q = `query($f: FindFilterType, $x: ImageFilterType) { r: findImages(filter: $f, image_filter: $x) { count images { id paths { image } visual_files { __typename ... on ImageFile { width height } } } } }`;

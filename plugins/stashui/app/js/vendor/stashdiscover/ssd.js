@@ -7751,7 +7751,13 @@
     }
     var loading = document.createElement("div");
     loading.className = "ssd-search-loading";
-    loading.textContent = tc("正在通过 Jackett 搜索: ", "Searching via Jackett: ") + query;
+    // Stash UI change: the source the setting picks (Torrent search: Jackett / Prowlarr / both), not always "Jackett"
+    loading.textContent = tc("正在搜索: ", "Searching: ") + query;
+    getPluginSettings().then(function (cfg) {
+      var src = String((cfg || {}).searchSource || "jackett");
+      var via = src === "prowlarr" ? "Prowlarr" : src === "both" ? "Jackett + Prowlarr" : "Jackett";
+      if (loading.isConnected) loading.textContent = tc("正在搜索", "Searching") + " (" + via + "): " + query;
+    }, function () {});
     box.appendChild(loading);
     revealIfNeeded(loading);
 
@@ -8021,6 +8027,9 @@
     var basePrimary = ranked.primary.slice();
     var baseLow = ranked.low.slice();
     var lowShown = false;
+    // Stash UI change: filters for the results (views/boxfind.js through ssdpage.js), the same saved set as the Find panel
+    var RF = window.__ssdResFilter || null;
+    var rf = RF ? RF.load() : null;
     // Stash UI change: "Best match" is the plugin's own order; Seeders / Size / Date re-sort the shown list (and the folded one)
     function applySort() {
       _searchResults = lowShown ? basePrimary.concat(baseLow) : basePrimary.slice();
@@ -8028,6 +8037,10 @@
       if (_searchSort !== "match") {
         sortSearchResults(_searchResults);
         sortSearchResults(_searchLow);
+      }
+      if (RF && RF.active(rf)) {
+        _searchResults = RF.apply(_searchResults, rf);
+        _searchLow = RF.apply(_searchLow, rf);
       }
     }
     applySort();
@@ -8064,6 +8077,26 @@
       section.appendChild(sortRow);
     }
 
+    if (RF && raw.length) {
+      var rfHost = document.createElement("div");
+      rfHost.className = "ssd-search-filters";
+      section.appendChild(rfHost);
+      RF.row(rfHost, raw, function (f) {
+        rf = f;
+        applySort();
+        _searchPage = 1;
+        renderSearchPage(section);
+      });
+    }
+
+    // Stash UI change: Torrent search = Both and one source failed: say which (the other one's results are shown)
+    if (result.warnings && result.warnings.length) {
+      var warnEl = document.createElement("div");
+      warnEl.className = "ssd-search-truncated";
+      warnEl.textContent = result.warnings.join(" · ");
+      section.appendChild(warnEl);
+    }
+
     // 后端只下发前 SEARCH_RESULT_LIMIT 条：抬头报总数、列表却更短时说清楚，
     // 否则就是"日志说 230 条，插件里只有几条"（论坛反馈）
     if (result.truncated) {
@@ -8077,7 +8110,8 @@
       section.appendChild(hint);
     }
 
-    if (_searchResults.length === 0) {
+    // (hidden by the filters isn't "nothing found": the filter row stays and says how many show)
+    if (_searchResults.length === 0 && !(RF && raw.length && RF.active(rf))) {
       var empty = document.createElement("div");
       empty.className = "ssd-search-empty";
       empty.textContent = tc("未找到资源", "No resources found");

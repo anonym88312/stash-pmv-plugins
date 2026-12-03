@@ -7,6 +7,7 @@ import { esc, icon, fmtNum, fmtBytes, fmtDuration, fmtDate, ratingText, mountOve
 import { t } from "../i18n.js";
 import { gql } from "../api.js";
 import { runBackend } from "../interactive.js";
+import { openFind } from "./boxfind.js";
 
 const SCENES = `query PerfStats($s: SceneFilterType) {
   findScenes(filter: { per_page: -1 }, scene_filter: $s) {
@@ -179,7 +180,7 @@ export const daysAgo = (n) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-// local patch (2026-11-15): the phone's Back closes a window instead of leaving the page. The window adds a history entry with
+// the phone's Back closes a window instead of leaving the page. The window adds a history entry with
 // the same address (the router follows hash changes only, so nothing moves) and Back takes it off. Closed another way (×, Escape,
 // the scrim), the window takes its entry off itself. A link of the window to a page of Stash UI leaves the entry where it is, with
 // the scene in it: Back from that page lands on it again and the page opens the window once more (adopt: it takes the entry over).
@@ -228,7 +229,7 @@ export function openBoxScene(x, { endpoint, name }, { adopt = false } = {}) {
   const title = x.title || x.id;
   const wrap = document.createElement("div");
   const meta = [x.date ? fmtDate(x.date) : "", x.studio, x.duration ? fmtDuration(x.duration) : ""].filter(Boolean).join(" · ");
-  // local patch: the × sits in a bar that sticks to the top of the window, so it stays in sight when the window scrolls (Find results)
+  // the × sits in a bar that sticks to the top of the window, so it stays in sight when the window scrolls (Find results)
   wrap.innerHTML = `
     <div class="kb-scrim kb-dialog-scrim"></div>
     <div class="kb-dialog kb-bsm" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -240,6 +241,7 @@ export function openBoxScene(x, { endpoint, name }, { adopt = false } = {}) {
       ${(x.tags || []).length ? `<div class="kb-chips kb-bsm-tags">${x.tags.map((g) => `<span class="kb-chip">${esc(g)}</span>`).join("")}</div>` : ""}
       ${x.details ? `<p class="kb-bsm-details">${esc(x.details)}</p>` : ""}
       <div class="kb-actions">
+        <button type="button" class="kb-btn" data-find title="${esc(t("Search your torrent source for this scene (set up under Discover → Settings)"))}">${icon("search")}<span>${esc(t("Find"))}</span></button>
         <a class="kb-btn" href="#/scenes?q=${encodeURIComponent(title)}" data-lib>${t("Search your library for this title")}</a>
         <a class="kb-btn is-primary" href="${esc(base + "/scenes/" + encodeURIComponent(x.id))}" target="_blank" rel="noopener noreferrer">${t("Open on {name}", { name: name || hostOf(base) })}</a>
       </div>
@@ -292,6 +294,13 @@ export function openBoxScene(x, { endpoint, name }, { adopt = false } = {}) {
   paint(null);
   localPerformers(endpoint).then(paint, () => {});
   lazyCovers(wrap, endpoint, null);
+  const findBtn = wrap.querySelector("[data-find]");
+  findBtn.onclick = () => {
+    const dialog = wrap.querySelector(".kb-bsm");
+    findBtn.disabled = true;
+    const open = (idx) => wrap.isConnected && openFind(dialog, x, idx);
+    localPerformers(endpoint).then(open, () => open(null));
+  };
   wrap.querySelector("[data-lib]").focus();
 }
 
@@ -383,7 +392,7 @@ export function mountPerfPanel(main, p) {
   let active = "";
   const state = {};
   let gen = 0;
-  // local patch (2026-11-15): on a phone the panel lies below the header, out of sight. Opened, it comes into view; a tap on the
+  // on a phone the panel lies below the header, out of sight. Opened, it comes into view; a tap on the
   // lit button while the panel is out of sight brings it into view instead of closing it (that tap looked like "needs two taps")
   const inView = () => {
     const r = host.getBoundingClientRect();
@@ -437,7 +446,7 @@ export function mountPerfPanel(main, p) {
   try {
     if (bMiss && sessionStorage.getItem("SSD:dp:openTab") === String(p.id)) {
       sessionStorage.removeItem("SSD:dp:openTab");
-      tap("miss"); // local patch: and into view
+      tap("miss"); // and into view
     }
   } catch (e) {
     /* no session storage */

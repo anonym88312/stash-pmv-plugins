@@ -5352,6 +5352,11 @@
       ["jackettUrl", tc("Jackett 地址", "Jackett URL"), "text"],
       ["jackettApiKey", tc("Jackett API Key", "Jackett API key"), "password"],
       ["jackettTimeout", tc("Jackett 超时（秒，默认 120）", "Jackett timeout (seconds, default 120)"), "number"],
+      // Stash UI: Prowlarr as a torrent search source (backend ssd_search); "both" asks Jackett and Prowlarr and merges
+      ["searchSource", tc("资源搜索来源", "Torrent search"), "select:jackett,prowlarr,both", "jackett",
+        { jackett: "Jackett", prowlarr: "Prowlarr", both: tc("两者（合并）", "Both (merged)") }],
+      ["prowlarrUrl", tc("Prowlarr 地址（网页地址，不带 /api）", "Prowlarr URL (its page address, without /api)"), "text"],
+      ["prowlarrApiKey", tc("Prowlarr API Key", "Prowlarr API key"), "password"],
       ["downloaderType", tc("下载器", "Downloader"), "select:qbittorrent,motrix"],
       ["downloaderUrl", tc("下载器地址（qBittorrent 网页 / Motrix RPC）", "Downloader URL (qBittorrent web page / Motrix RPC)"), "text"],
       ["downloaderUsername", tc("qBittorrent 用户名", "qBittorrent user name"), "text"],
@@ -5371,10 +5376,10 @@
           def[2].slice(7).split(",").forEach(function (v) {
             var op = document.createElement("option");
             op.value = v;
-            op.textContent = v === "motrix" ? "Motrix" : "qBittorrent";
+            op.textContent = (def[4] && def[4][v]) || (v === "motrix" ? "Motrix" : "qBittorrent"); // Stash UI: labels per field
             inp.appendChild(op);
           });
-          inp.value = cfg[def[0]] || "qbittorrent";
+          inp.value = cfg[def[0]] || def[3] || "qbittorrent";
         } else {
           inp = document.createElement("input");
           inp.type = def[2];
