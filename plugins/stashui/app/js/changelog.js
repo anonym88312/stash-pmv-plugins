@@ -7,6 +7,13 @@
 
 export const CHANGES = [
   {
+    v: "3.151.1",
+    date: "2026-12-03",
+    items: [
+      ["pmv", "Rendered videos, for computers that can't play the show smoothly: Output → Recording → How the video is made → Rendered. The video is made picture by picture (30 or 60 per second) with every cut on its beat; it takes two to ten times as long as the song. Needs your own song file; the clips' own sound isn't in it.", "渲染视频，适合播放不流畅的电脑：输出 → 录制 → 视频生成方式 → 渲染。逐帧生成（每秒 30 或 60 帧），每个剪辑点都落在节拍上；耗时为歌曲长度的两到十倍。需要自己的歌曲文件；不含片段原声。"],
+    ],
+  },
+  {
     v: "3.151.0",
     date: "2026-12-03",
     items: [

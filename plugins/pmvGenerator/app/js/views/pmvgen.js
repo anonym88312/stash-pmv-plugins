@@ -18,6 +18,7 @@ import { folderPicker, folderRegions } from "./folderpick.js";
 import { perfPicker, hasPerformers } from "./perfpicker.js";
 import { LAYOUTS, slotsFor, aspectOfGroup, Compositor } from "../pmvfx.js";
 import { Playlist, fileTrack, filesFromDrop, isSongFile } from "../music.js";
+import { canRender, openVideo, encodeSong, muxWebm, nextTask } from "../render.js";
 import { liveConnect, liveStatus, songTitle, LiveAudio } from "../live.js";
 import { stateOf, filterOf, loadPlaylists } from "../playlists.js";
 import { bestMarkers, rankedScenes } from "../standings.js";
@@ -155,6 +156,8 @@ const DEFAULTS = {
   view: "contain", // the picture in the window: contain = all of it (bars if the shapes differ), cover = fills the window (crops), fill = stretched
   quality: 720,
   record: true,
+  recWay: "live", // how the video is made: live (recorded while the show plays) | render (picture by picture, not in real time)
+  renderFps: "30", // rendered videos: 30 | 60 pictures per second
   collapsed: {}, // style sections the user closed (all open by default)
   // RedGifs (same as in Media Storm)
   rgPct: 0, // share of clips from RedGifs (0 = off)
@@ -767,6 +770,12 @@ export function render(main) {
               ${sw("record", "Record", "Saves the result as a video, recorded while the show plays – so let it run to the end (stopping early ends the video there). Then download it or save it straight to Stash as a scene")}
               ${sw("recSplit", "One video per song", "With several songs or Plex: the recording is cut into one video per song – each one can be downloaded or saved to Stash on its own")}
             </div>
+            <div data-recbox>
+              <span class="kb-lab-t">How the video is made</span>
+              <div class="kb-seg" data-seg="recWay"><button type="button" data-v="live">While it plays</button><button type="button" data-v="render">Rendered</button></div>
+              <p class="kb-hint" data-rechint></p>
+              <div data-fpsbox><span class="kb-lab-t">Frames per second</span><div class="kb-seg" data-seg="renderFps"><button type="button" data-v="30">30</button><button type="button" data-v="60">60</button></div></div>
+            </div>
             <span class="kb-lab-t">Recording quality</span>
             <div class="kb-seg" data-seg="quality"><button type="button" data-v="720">720p</button><button type="button" data-v="1080">1080p</button></div>
             </div>
@@ -838,6 +847,12 @@ export function render(main) {
       r.querySelector("select").value = (S.layoutShape || {})[r.dataset.lsrow] || "all";
     });
     $("[data-pacebox]").hidden = S.cut !== "auto";
+    $("[data-recbox]").hidden = !S.record;
+    $("[data-fpsbox]").hidden = S.recWay !== "render";
+    $("[data-rechint]").hidden = S.recWay !== "render";
+    $("[data-rechint]").textContent = canRender()
+      ? "Picture by picture, not in real time: smooth even on a slow computer, but it takes two to ten times as long as the song. Needs your own song file (not Plex, live, playlists or very long files); the clips' own sound isn't in it."
+      : "This browser can't render videos – it records while the show plays instead.";
     $("[data-colorrow]").hidden = S.look !== "custom";
     $("[data-lookbox]").hidden = S.look === "none";
     $("[data-edgebox]").hidden = S.edge === "off";
@@ -924,7 +939,7 @@ export function render(main) {
       sound: `Song ${S.songVol} · Clips ${S.fx.voice ? S.clipVol : "off"}`,
       mouse: [S.mMid, S.mShuffle, S.mSidesMode !== "off", S.mWheel && S.mWheel !== "off"].filter(Boolean).length ? `${[S.mMid, S.mShuffle, S.mSidesMode !== "off", S.mWheel && S.mWheel !== "off"].filter(Boolean).length} on` : "off",
       fs: S.fsOn ? `${S.fsPace === "auto" ? "follows the song" : S.fsPace} · ${S.fsSize === "auto" ? "auto size" : S.fsSize}` : "off",
-      out: [S.intro && "Intro", S.outro && "Outro", S.record && "Recording"].filter(Boolean).join(" · ") || "live only",
+      out: [S.intro && "Intro", S.outro && "Outro", S.record && (S.recWay === "render" ? "Rendered" : "Recording")].filter(Boolean).join(" · ") || "live only",
     };
     main.querySelectorAll("[data-tabsum]").forEach((s) => (s.textContent = tabSum[s.dataset.tabsum]));
     const clipOpts = [S.bestSpots && "best moments", S.paceMatch && "clip speed follows the music", S.beatSync && "motion on the beat", S.cleanCuts && "clean cuts", S.smartCrop && "smart crop", S.matchCut && "match cuts", S.sequenced && "scene timeline", S.variety && "variety"].filter(Boolean);
@@ -972,6 +987,7 @@ export function render(main) {
         updateCount();
         paintSummary();
       }
+      if (key === "recWay") paintSummary();
       paintTip();
     }
     const tog = e.target.closest("[data-toggle]");
@@ -1758,7 +1774,7 @@ export function render(main) {
 
   // ---------- My settings (presets) ----------
   // Everything about clips, cutting, effects, look and sound – not the music source or the title
-  const NOT_IN_PRESET = ["loadTimeout", "autoStart", "mWheel", "mWheelRev", "mMid", "mSides", "mSidesMode", "mSidesRev", "mShuffle", "collapsed", "glass", "v", "mode", "title", "shuffle", "plexWhat", "plexList", "plexSync", "plexSyncs", "liveApp"];
+  const NOT_IN_PRESET = ["recWay", "renderFps", "loadTimeout", "autoStart", "mWheel", "mWheelRev", "mMid", "mSides", "mSidesMode", "mSidesRev", "mShuffle", "collapsed", "glass", "v", "mode", "title", "shuffle", "plexWhat", "plexList", "plexSync", "plexSyncs", "liveApp"];
   // Kept in Stash (this plugin's settings), not in the browser: browser storage for localhost:9999 is
   // shared by Stash and every plugin and can be full – saving then failed without a word. This way
   // they're also there in every browser. Stored as one JSON text so Stash leaves the names alone.
@@ -3205,6 +3221,11 @@ class Generator {
     this.songShown0 = 0; // clips shown before this song (the outro counts per song)
     this.dir = S.split;
     [this.W, this.H] = this.sizeFor();
+    // Rendered instead of recorded: only with a song that is here as a whole (not Plex, live, a playlist, a long file)
+    const wantRender = !!(S.record && S.recWay === "render");
+    this.rendering = wantRender && canRender() && !this.music && !!(this.song && this.song.buffer && !this.song.media && !this.song.live);
+    if (wantRender && !this.rendering) toast(canRender() ? "Rendering needs your own song file (not Plex, live, playlists or very long files) – recording in real time instead" : "This browser can't render videos – it records while the show plays instead.", "error");
+    this.rpos = 0; // rendering: the place in the song of the picture that is being made
     // Tag stages (A → B → C, the last on drops and in the finale): their own supply each; needs a song with an end
     this.stg = stagesActive(S) && !this.tpl && !this.outside ? stageList(S) : null;
     this.nStages = this.stg ? this.stg.list.length : 1;
@@ -3281,11 +3302,11 @@ class Generator {
     const el = document.createElement("div");
     el.className = "kb-overlay-host";
     el.innerHTML = `
-      <div class="kb-pmvg-stage" tabindex="-1">
+      <div class="kb-pmvg-stage${this.rendering ? " is-render" : ""}" tabindex="-1">
         <canvas class="kb-pmvg-canvas" width="${this.W}" height="${this.H}"></canvas>
         <div class="kb-pmvg-pool" aria-hidden="true"></div>
         <div class="kb-pmvg-hud">
-          ${this.S.record ? '<span class="kb-pmvg-rec" title="Recording in real time – let the show run to the end, stopping early ends the video there">REC</span>' : ""}
+          ${this.rendering ? '<span class="kb-pmvg-rec" title="Rendering picture by picture – keep this tab visible">RENDER</span>' : this.S.record ? '<span class="kb-pmvg-rec" title="Recording in real time – let the show run to the end, stopping early ends the video there">REC</span>' : ""}
           ${this.music && this.music.type === "follow" ? '<span class="kb-pmvg-plex" title="Follows what plays on Plex">Plex</span>' : ""}
           ${this.music && this.music.type === "live" ? `<span class="kb-pmvg-live" title="Listens to ${esc(this.music.live.app)} on this PC">${esc(this.music.live.app)}</span>` : ""}
           <b data-h="name">${esc(this.song.name)}</b>${this.music && this.music.type === "list" ? `<span data-h="track"></span>` : ""}<span data-h="bpm">${Math.round(this.song.bpm)} BPM</span><span data-h="time">${this.song.live ? "live" : `0:00 / ${fmtDuration(this.song.duration)}`}</span><span data-h="cuts">0 cuts</span>
@@ -4524,14 +4545,15 @@ class Generator {
     const m = this.ready.splice(best, 1)[0];
     this.remember(m);
     m.shownAt = performance.now();
+    m.rshown = this.rpos;
     m.zoomDir = (this.zoomFlip = !this.zoomFlip) ? 1 : -1; // zoom-in entry: alternating strong/soft (always zooming in)
     if (m.kind === "video") {
       // Motion on the beat: from here onBeat keeps the turns on it – the expectation starts on the turn grid
       if (m.tempo && m.pulse) m.vExp = m.turnAt + Math.round((m.el.currentTime - m.turnAt) / m.pulse) * m.pulse;
       m.sync = 1;
-      m.el.playbackRate = (this.rate || 1) * (m.tempo || 1);
+      m.el.playbackRate = this.speedOf(m);
       m.el.play().catch(() => {});
-      this.watchFrames(m);
+      if (!this.rendering) this.watchFrames(m);
     }
     return m;
   }
@@ -4589,7 +4611,7 @@ class Generator {
       const prev = this.leave[gi];
       this.leave[gi] = { m: old, t, dir: opt.scroll };
       if (prev && prev.m !== old) this.dropUnused([prev.m]);
-      setTimeout(() => !this.groups.includes(old) && this.release(old), 600);
+      if (!this.rendering) setTimeout(() => !this.groups.includes(old) && this.release(old), 600); // (rendering: dropGone)
     } else {
       delete this.leave[gi];
       this.dropUnused([old]);
@@ -4678,7 +4700,7 @@ class Generator {
     // Wait until the first clips are ready (max. 20 s)
     const t0 = performance.now();
     while (this.ready.length < 3 && !this.done) {
-      if (this.bad >= 12 || performance.now() - t0 > 20000) {
+      if (this.bad >= 12 || performance.now() - t0 > (this.rendering ? 90000 : 20000)) {
         if (this.ready.length) break;
         throw Object.assign(new Error("No clips could be played."), { details: (this.failed || []).slice(-8).reverse(), slow: !(this.failed || []).length });
       }
@@ -4686,6 +4708,7 @@ class Generator {
     }
     if (this.done) return;
     this.say("");
+    if (this.rendering) return this.renderShow();
     this.ac = new AudioContext();
     const gain = this.ac.createGain();
     gain.connect(this.ac.destination);
@@ -4728,6 +4751,146 @@ class Generator {
     } else this.setLayout(this.layouts.includes("full") ? "full" : this.layouts[0], 0);
     this.loop = this.loop.bind(this);
     this.raf = requestAnimationFrame(this.loop);
+  }
+
+  // ---------- Rendering: the show in slow motion, every picture at its own time in the song (render.js) ----------
+
+  // The clips play more slowly (this.slow), so the computer has more time for each picture; the show's clock moves
+  // on by exactly one picture each time, however long that takes. Nothing is searched in the videos (that would be
+  // far slower), and a computer that still can't keep up only makes the clips slow down further.
+  async renderShow() {
+    const S = this.S;
+    const fps = String(S.renderFps) === "60" ? 60 : 30;
+    const total = Math.min(this.song.duration || Infinity, this.song.buffer.duration);
+    const frames = Math.max(1, Math.ceil(total * fps));
+    const bitrate = (S.quality === 1080 ? 16e6 : 9e6) * (fps === 60 ? 1.4 : 1);
+    const video = await openVideo(this.W, this.H, fps, bitrate);
+    this.video = video;
+    this.rpos = 0;
+    this.slow = 0.5;
+    this.rebase();
+    this.fsBuild(); // (no Handy while rendering; the script can be saved at the end)
+    this.paintTrack();
+    const first = this.tpl && this.tpl.events.find((ev) => ev.type === "layout");
+    if (first) this.setLayout(first.layout, 0, first.dir);
+    else if (this.reveal) {
+      this.revealing = true;
+      this.setLayout("full", 0);
+    } else this.setLayout(this.layouts.includes("full") ? "full" : this.layouts[0], 0);
+    const t0 = performance.now();
+    let due = performance.now(); // when the next picture is to be made
+    let mark = { at: due, n: 0, idle: 0 }; // to see how fast the pictures really come
+    let n = 0;
+    for (; n < frames; n++) {
+      if ((this.paused || document.hidden) && !this.done && !this.renderStop) {
+        await this.renderHold();
+        due = performance.now();
+        mark = { at: due, n, idle: 0 };
+      }
+      if (this.done || this.renderStop) break;
+      const wait = due - performance.now();
+      if (wait > 3) await sleep(wait);
+      else await nextTask();
+      this.rpos = n / fps;
+      const waited = await this.waitSupply();
+      if (this.done) break;
+      const t = this.now();
+      this.dropGone();
+      this.advance(this.rpos, t); // beats, cuts, effects
+      // Pictures drift on show time, not on the computer's
+      for (const m of this.groups) if (m && m.kind === "image") m.shownAt = performance.now() - (this.rpos - (m.rshown || 0)) * 1000;
+      this.paint(t);
+      await video.add(this.canvas, n);
+      const now = performance.now();
+      due = Math.max(due + 1000 / fps / this.slow, now - 100); // (late pictures aren't rushed after)
+      mark.idle += waited;
+      if (n - mark.n >= fps) {
+        // How long a picture takes on average decides how slowly the clips play
+        const each = (now - mark.at - mark.idle) / (n - mark.n);
+        const fit = Math.max(0.1, Math.min(0.5, 1000 / fps / (each * (each > 1000 / fps / this.slow + 3 ? 1.05 : 0.87))));
+        if (Math.abs(fit - this.slow) / this.slow > 0.12) this.setSlow(fit);
+        mark = { at: now, n, idle: 0 };
+      }
+      if (n % 5 === 0) this.renderHud((n + 1) / frames, now - t0, total);
+    }
+    this.videos().forEach((m) => m.el.pause());
+    if (this.done || !n) {
+      video.abort();
+      if (!this.done) this.close();
+      return;
+    }
+    const seconds = n / fps;
+    this.say("Rendering the sound …");
+    const audio = await encodeSong(this.song.buffer, seconds, (S.songVol ?? 100) / 100);
+    const pictures = await video.finish();
+    if (this.done) return;
+    const blob = muxWebm({ id: video.id, width: video.width, height: video.height, fps, chunks: pictures }, audio, seconds);
+    this.say("");
+    this.length = seconds;
+    const early = n < frames;
+    this.stopEverything();
+    this.showEnd(blob, null, early);
+  }
+
+  // Paused, or the tab is hidden (the browser stops videos there): everything waits
+  async renderHold() {
+    const vids = this.onScreen();
+    vids.forEach((m) => m.el.pause());
+    while ((this.paused || document.hidden) && !this.done && !this.renderStop) await sleep(150);
+    if (!this.done) await Promise.all(vids.map((m) => m.el.play().catch(() => {})));
+  }
+
+  setSlow(k) {
+    this.slow = k;
+    this.videos().forEach((m) => (m.el.playbackRate = this.speedOf(m)));
+  }
+
+  // The playback speed of a clip: the show's speed ramps, its own tempo – and the slow motion while rendering
+  speedOf(m) {
+    return Math.max(0.0625, (this.rate || 1) * (m.tempo || 1) * (m.sync || 1) * (this.rendering ? this.slow || 0.5 : 1));
+  }
+
+  // Nothing is in a hurry: before a beat, wait for new clips instead of cutting less. Returns how long it took
+  async waitSupply() {
+    const beats = this.song.beats;
+    if (!(this.bi < beats.length && beats[this.bi] - (this.S.cutLead || 0) / 1000 <= this.rpos)) return 0;
+    const short = () => !this.done && !this.renderStop && this.ready.length < 4 && this.preparing > 0;
+    if (!short()) return 0;
+    const t0 = performance.now();
+    const vids = this.onScreen();
+    vids.forEach((m) => m.el.pause()); // (they wait too)
+    while (short() && performance.now() - t0 < 12000) await sleep(40);
+    if (!this.done) vids.forEach((m) => m.el.play().catch(() => {}));
+    return performance.now() - t0;
+  }
+
+  // The videos on screen (also the ones scrolling out)
+  onScreen() {
+    return [...new Set([...this.groups, ...Object.values(this.leave).map((l) => l.m)])].filter((m) => m && m.kind === "video");
+  }
+
+  // Clips that have scrolled out of the picture
+  dropGone() {
+    const now = this.now();
+    for (const [gi, lv] of Object.entries(this.leave)) {
+      if (now - lv.t < 0.6) continue;
+      delete this.leave[gi];
+      if (!this.groups.includes(lv.m)) this.release(lv.m);
+    }
+  }
+
+  renderHud(part, spent, total) {
+    this.h("time").textContent = `${fmtDuration(this.rpos)} / ${fmtDuration(total)}`;
+    this.h("cuts").textContent = `${this.cuts} cuts · ${LAYOUTS[this.layout] ? LAYOUTS[this.layout].name : ""}`;
+    this.h("bar").style.width = `${Math.min(100, part * 100)}%`;
+    if (this.paused) return;
+    const left = part > 0.02 || spent > 15000 ? (spent / 1000 / part) * (1 - part) : null;
+    this.say(left == null ? "Rendering – keep this tab visible" : `Rendering … ${Math.floor(part * 100)} % · about ${fmtDuration(left)} left – keep this tab visible`);
+  }
+
+  // The time the show goes by: the computer's – or, while rendering, the picture's
+  clockMs() {
+    return this.rendering ? this.rpos * 1000 + 1 : performance.now();
   }
 
   // ---------- Funscript: built from the song, played on The Handy together with the show ----------
@@ -4825,6 +4988,7 @@ class Generator {
   // for a single song; with a playlist or Plex the song position jumps (next song, seeking) while
   // the show time keeps running smoothly.
   pos() {
+    if (this.rendering) return this.rpos;
     if (this.live) return this.live.pos() + (this.S.plexSync || 0);
     if (this.song.media && this.mediaEl) return this.mediaEl.currentTime - (this.song.offset || 0);
     if (this.ext) {
@@ -5111,6 +5275,32 @@ class Generator {
     this.checkMedia();
     const p = this.pos();
     const t = p + (this.vOff || 0);
+    this.advance(p, t);
+    // Draw when a clip on screen has a new picture (every clip frame shows up, evenly – also on 144/240 Hz
+    // screens, where a fixed ~60 per second skipped and bunched clip frames), at most every 7 ms;
+    // without a new picture ~60 times a second for the effects.
+    // (beats and cuts above are checked on every frame, so the timing stays exact)
+    const ms = performance.now();
+    const since = ms - (this.drawMs || -1e9);
+    if (since >= 15 || (this.freshFrame && since >= 4)) {
+      this.drawMs = ms;
+      this.freshFrame = false;
+      this.paint(t);
+    }
+    if (this.live && (!this.hudT || performance.now() - this.hudT > 250)) {
+      this.hudT = performance.now();
+      this.paintLive();
+    } else if (!this.hudT || performance.now() - this.hudT > 250) {
+      this.hudT = performance.now();
+      this.h("time").textContent = `${fmtDuration(Math.max(0, p))} / ${fmtDuration(this.song.duration)}`;
+      this.h("cuts").textContent = `${this.cuts} cuts · ${LAYOUTS[this.layout] ? LAYOUTS[this.layout].name : ""}`;
+      this.h("bar").style.width = `${Math.max(0, Math.min(100, (p / this.song.duration) * 100))}%`;
+    }
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  // What happens up to here in the song: beats (cuts, layouts, effects), clips turning back, template and half-beat events
+  advance(p, t) {
     const beats = this.song.beats;
     // (with "cut ahead of the beat" the cut is made a few ms early; the zoom pulse still sits on the real beat)
     const lead = (this.S.cutLead || 0) / 1000;
@@ -5132,35 +5322,19 @@ class Generator {
       if (ev.type === "strobe") this.comp.strobe(t);
       if (ev.type === "pic") this.picFire(ev, t);
     }
-    // Draw when a clip on screen has a new picture (every clip frame shows up, evenly – also on 144/240 Hz
-    // screens, where a fixed ~60 per second skipped and bunched clip frames), at most every 7 ms;
-    // without a new picture ~60 times a second for the effects.
-    // (beats and cuts above are checked on every frame, so the timing stays exact)
-    const ms = performance.now();
-    const since = ms - (this.drawMs || -1e9);
-    if (since >= 15 || (this.freshFrame && since >= 4)) {
-      this.drawMs = ms;
-      this.freshFrame = false;
-      this.trackFocus();
-      this.st.t = t;
-      this.st.slots = this.slots;
-      this.st.groups = this.groups;
-      this.st.cutT = this.cutT;
-      this.st.cutCount = this.cuts;
-      this.st.reveal = this.revealing ? { p: Math.max(0, Math.min(1, t / this.reveal.endT)) } : null;
-      this.st.leave = this.leave;
-      this.comp.draw(this.st);
-    }
-    if (this.live && (!this.hudT || performance.now() - this.hudT > 250)) {
-      this.hudT = performance.now();
-      this.paintLive();
-    } else if (!this.hudT || performance.now() - this.hudT > 250) {
-      this.hudT = performance.now();
-      this.h("time").textContent = `${fmtDuration(Math.max(0, p))} / ${fmtDuration(this.song.duration)}`;
-      this.h("cuts").textContent = `${this.cuts} cuts · ${LAYOUTS[this.layout] ? LAYOUTS[this.layout].name : ""}`;
-      this.h("bar").style.width = `${Math.max(0, Math.min(100, (p / this.song.duration) * 100))}%`;
-    }
-    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  // One picture, as the show is at time t
+  paint(t) {
+    this.trackFocus();
+    this.st.t = t;
+    this.st.slots = this.slots;
+    this.st.groups = this.groups;
+    this.st.cutT = this.cutT;
+    this.st.cutCount = this.cuts;
+    this.st.reveal = this.revealing ? { p: Math.max(0, Math.min(1, t / this.reveal.endT)) } : null;
+    this.st.leave = this.leave;
+    this.comp.draw(this.st);
   }
 
   // Live: name and tempo as they're found; the clips wait while the app is quiet
@@ -5227,7 +5401,7 @@ class Generator {
       else if (err < -m.pulse / 2) err += m.pulse;
       m.vExp = m.el.currentTime - err; // whole pulses off (a loop jump) are carried, not fought
       m.sync = Math.abs(err) < 0.01 ? 1 : Math.max(0.95, Math.min(1.05, 1 - err / (gap * (this.rate || 1) * m.tempo)));
-      m.el.playbackRate = (this.rate || 1) * (m.tempo || 1) * m.sync;
+      m.el.playbackRate = this.speedOf(m);
     }
     const e = this.song.energy[k] || 0;
     const prev = this.song.energy[k - 4] || 0;
@@ -5464,11 +5638,11 @@ class Generator {
 
   // Speed ramps: playback rate of all running clips; a burst (hold) lasts briefly
   setRate(rate, hold) {
-    const now = performance.now();
+    const now = this.clockMs();
     if (!hold && this.rateHold && now < this.rateHold) return;
     this.rateHold = hold ? now + hold * 1000 : 0;
     this.rate = rate;
-    this.videos().forEach((m) => (m.el.playbackRate = rate * (m.tempo || 1) * (m.sync || 1)));
+    this.videos().forEach((m) => (m.el.playbackRate = this.speedOf(m)));
   }
 
   // Hook a clip's audio into the mix (once per clip); goes through master, so into the recording too
@@ -5533,8 +5707,9 @@ class Generator {
       this.paintInfo();
     }
     if (!S.smartCrop && !S.lookEven) return;
-    if (!this.focusT || now - this.focusT > 400) {
-      this.focusT = now;
+    const clock = this.clockMs();
+    if (!this.focusT || clock - this.focusT > 400 || clock < this.focusT) {
+      this.focusT = clock;
       this.videos().forEach((m) => {
         if (m.el.error) {
           this.noteFail(m, { why: mediaError(m.el.error) });
@@ -5599,6 +5774,12 @@ class Generator {
   }
 
   togglePause() {
+    if (this.rendering && !this.done) {
+      this.paused = !this.paused;
+      this.el.querySelector('[data-act="pause"]').innerHTML = icon(this.paused ? "play" : "pause");
+      this.say(this.paused ? "Paused – Space continues" : "");
+      return;
+    }
     if (!this.ac || this.done) return;
     this.paused = !this.paused;
     const b = this.el.querySelector('[data-act="pause"]');
@@ -5622,6 +5803,7 @@ class Generator {
 
   stopEverything() {
     this.done = true;
+    if (this.video) this.video.abort();
     this.closeMoments();
     if (this.fsHandy) {
       this.fsHandy.stop();
@@ -5654,6 +5836,10 @@ class Generator {
   }
   async finish(early) {
     if (this.done) return;
+    if (this.rendering) {
+      if (early) this.renderStop = true; // renderShow closes the video with what is made
+      return;
+    }
     const t = this.now();
     this.stopEverything();
     let blob = null;
@@ -5698,7 +5884,7 @@ class Generator {
       : `<div class="kb-pmvg-endcard">
           <h2>${early ? "Stopped" : "Done!"}</h2>
           <p>${fmtDuration(this.length || 0)} · ${this.cuts} cuts · ${Math.round(this.song.bpm)} BPM${blob ? ` · ${fmtBytes(blob.size)}` : ""}${takes ? ` · ${takes.length} videos` : ""}</p>
-          ${early && blob && this.song.duration > 0 && this.length < this.song.duration - 2 ? `<p class="kb-hint">Stopped early – the video ends at ${fmtDuration(this.length || 0)} of ${fmtDuration(this.song.duration)}. The recording runs in real time, so let the show play to the end for the whole track.</p>` : ""}
+          ${early && blob && this.song.duration > 0 && this.length < this.song.duration - 2 ? `<p class="kb-hint">Stopped early – the video ends at ${fmtDuration(this.length || 0)} of ${fmtDuration(this.song.duration)}.${this.rendering ? "" : " The recording runs in real time, so let the show play to the end for the whole track."}</p>` : ""}
           ${this.failed && this.failed.length ? `<details class="kb-pmvg-skipped"><summary>${this.failed.length} ${this.failed.length === 1 ? "clip was" : "clips were"} skipped</summary>${this.failListHtml(this.failed.slice().reverse())}</details>` : ""}
           ${url ? `<video class="kb-pmvg-result" src="${url}" controls playsinline></video>` : ""}
           ${takes ? `<div class="kb-pmvg-takes">${takes.map((tk, i) => `<div class="kb-pmvg-take"><span><b>${esc(tk.name)}</b><small>${fmtDuration(tk.length)} · ${fmtBytes(tk.blob.size)}</small></span><a class="kb-btn" data-end="tfile" href="${tk.url}" download="${String(i + 1).padStart(2, "0")} ${esc(fileName(tk.name))}.webm">${icon("download")}Download</a><button class="kb-btn is-primary" data-end="tstash" data-i="${i}">Save to Stash</button></div>`).join("")}</div>` : ""}
