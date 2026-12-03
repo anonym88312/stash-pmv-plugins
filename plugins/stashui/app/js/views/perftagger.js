@@ -45,7 +45,7 @@ export async function render(main) {
     .join(" ");
   const SF = `${SCRAPED} tags { stored_id name }`;
   const Q = `query PerfTagger($f: FindFilterType, $x: PerformerFilterType) { findPerformers(filter: $f, performer_filter: $x) { count performers {
-    id name disambiguation image_path scene_count ${fields.map((f) => f.k).join(" ")} tags { id name }${sch.output.has("stash_ids") ? " stash_ids { endpoint stash_id }" : ""} } } }`;
+    id name disambiguation image_path scene_count${sch.output.has("favorite") ? " favorite" : ""} ${fields.map((f) => f.k).join(" ")} tags { id name }${sch.output.has("stash_ids") ? " stash_ids { endpoint stash_id }" : ""} } } }`;
 
   main.innerHTML = `${head}
     <div class="kb-ptools kb-tg-tools">
@@ -202,10 +202,16 @@ export async function render(main) {
     const x = r.hit;
     const list = review(p, x);
     r.fields = list;
+    // Favorite: a performer can be marked while their pictures are looked at – off until pressed, never takes a favorite away
+    const fav = !sch.input.has("favorite")
+      ? ""
+      : p.favorite
+        ? `<span class="kb-ptg-isfav">${icon("heart")}${t("Already a favorite")}</span>`
+        : `<button type="button" class="kb-btn kb-ptg-fav${r.fav ? " is-on" : ""}" data-fav aria-pressed="${!!r.fav}" title="${t("Make this performer a favorite when saved")}">${icon("heart")}<span>${r.fav ? t("Favorite on save") : t("Favorite")}</span></button>`;
     el.querySelector("[data-res]").innerHTML = `<div class="kb-tg-review">
       <p class="kb-tg-found"><b>${esc(x.name || "?")}</b> <button type="button" class="kb-btn is-ghost" data-back>${t("Other results")}</button></p>
       ${list.length ? list.map((c, i) => `<label class="kb-tg-field"><input type="checkbox" data-fld="${i}" checked><span class="kb-tg-lab">${esc(c.f ? t(c.f.label) : c.label)}</span><span class="kb-tg-val">${c.img ? `<img class="kb-ptg-found" alt="" src="${esc(c.img)}">` : `${c.now ? `<s>${esc(c.now)}</s> → ` : ""}${esc(String(c.nu).slice(0, 300))}`}</span></label>`).join("") : `<p class="kb-hint">${t("Nothing new – every field already has a value")}</p>`}
-      <div class="kb-tg-act"><button type="button" class="kb-btn is-primary" data-save${list.length || (srcOf().box && x.remote_site_id) ? "" : " disabled"}>${icon("check")}${t("Save")}</button><button type="button" class="kb-btn" data-skip>${t("Skip")}</button></div>
+      <div class="kb-tg-act"><button type="button" class="kb-btn is-primary" data-save${list.length || (srcOf().box && x.remote_site_id) || r.fav ? "" : " disabled"}>${icon("check")}${t("Save")}</button><button type="button" class="kb-btn" data-skip>${t("Skip")}</button>${fav}</div>
     </div>`;
   }
 
@@ -231,6 +237,7 @@ export async function render(main) {
       else if (["date", "gender", "circ"].includes(f.type)) input[f.k] = v || null;
       else input[f.k] = v;
     });
+    if (r.fav && !p.favorite && sch.input.has("favorite")) input.favorite = true;
     const src = srcOf();
     if (src && src.box && x.remote_site_id && sch.input.has("stash_ids")) {
       const cur = (p.stash_ids || []).filter((c) => c.endpoint !== src.box).map((c) => ({ endpoint: c.endpoint, stash_id: c.stash_id }));
@@ -265,6 +272,16 @@ export async function render(main) {
       hit.classList.add("is-busy");
       r.hit = await full(r.results[Number(hit.dataset.hit)], srcOf());
       return paintResults(id);
+    }
+    if (e.target.closest("[data-fav]") && id) {
+      const r = rows.get(id);
+      r.fav = !r.fav;
+      const b = e.target.closest("[data-fav]");
+      b.classList.toggle("is-on", r.fav);
+      b.setAttribute("aria-pressed", String(r.fav));
+      b.querySelector("span").textContent = r.fav ? t("Favorite on save") : t("Favorite");
+      row.querySelector("[data-save]").disabled = !(r.fields.length || (srcOf().box && r.hit.remote_site_id) || r.fav);
+      return;
     }
     if (e.target.closest("[data-back]") && id) {
       rows.get(id).hit = null;

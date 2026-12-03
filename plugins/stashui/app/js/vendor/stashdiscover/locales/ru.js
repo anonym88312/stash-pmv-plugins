@@ -569,4 +569,5 @@ export default {
   "Source: ": "Источник: ",
   "scenes": "сцен",
   "performers": "исполнителей",
+  "Push category (qBittorrent, case sensitive)": "Категория при отправке (qBittorrent, с учётом регистра)",
 };

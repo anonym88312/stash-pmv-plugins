@@ -24,6 +24,7 @@ export async function render(main, params, query) {
           <option value="created_at">${t("Newest")}</option>
         </select>
         <span class="kb-seg" data-viewseg title="${esc(t("How tags are shown"))}"><button type="button" data-view="list">${t("List")}</button><button type="button" data-view="cards">${t("Cards")}</button></span>
+        <label class="kb-range" data-sizewrap hidden title="${t("Thumbnail size")}">${icon("image")}<input type="range" min="130" max="480" step="10" data-size value="${store.get("tagCardSize", 220)}" aria-label="${t("Size")}"></label>
         <button class="kb-btn" data-new>${icon("plus")}${t("New tag")}</button>
       </div>
     </header>
@@ -49,7 +50,10 @@ export async function render(main, params, query) {
     main.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("is-on", (b.dataset.view === "cards") === cards));
     $("[data-list]").classList.toggle("kb-tagcards", cards);
     $("[data-list]").classList.toggle("kb-taglist", !cards);
+    $("[data-sizewrap]").hidden = !cards;
+    sizeCards(store.get("tagCardSize", 220));
   };
+  const sizeCards = (px) => $("[data-list]").style.setProperty("--tagw", Math.min(480, Math.max(130, Number(px) || 220)) + "px");
   const counts = (x) =>
     [x.scene_count ? plural(x.scene_count, "scene", "scenes") : "", x.image_count ? plural(x.image_count, "image", "images") : "", x.gallery_count ? plural(x.gallery_count, "gallery", "galleries") : ""].filter(Boolean).join(t(", ")) || t("empty");
   const cardHtml = (x) => {
@@ -136,6 +140,10 @@ export async function render(main, params, query) {
   });
   $("[data-q]").addEventListener("input", debounce(load, 250));
   $("[data-sort]").onchange = load;
+  $("[data-size]").addEventListener("input", (e) => {
+    store.set("tagCardSize", Number(e.target.value));
+    sizeCards(e.target.value);
+  });
   $("[data-new]").onclick = async () => {
     const name = await promptDialog({ title: t("New tag"), label: t("Name"), ok: t("Create") });
     if (!name) return;

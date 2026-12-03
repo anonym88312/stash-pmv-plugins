@@ -7,6 +7,19 @@
 
 export const CHANGES = [
   {
+    v: "3.148.0",
+    date: "2026-12-03",
+    items: [
+      ["ui", "Wall view for scenes (patch by stashtinker): Tiles | Cards | Wall in the Scenes toolbar – tight 16:9 tiles like the wall of classic Stash whose previews play by themselves, with a choice of how many play at once (2–48, kept per browser).", "场景的墙面视图（补丁来自 stashtinker）：场景工具栏中的 平铺 | 卡片 | 墙面 —— 像经典 Stash 墙面一样紧密排列的 16:9 画面，预览自动播放，可选择同时播放数量（2–48，按浏览器保存）。", "scenes::[data-viewseg]"],
+      ["ui", "Tag cards: a slider sets their size.", "标签卡片：可用滑块调整大小。", "tags::[data-view=cards]"],
+      ["ui", "Phones: the player keeps the sound button (and a short volume bar from 381 px width); Back closes the scene window of Discover → Search, and brings it back after a link from it; Missing scenes on the performer page scrolls into view (patches by stashtinker).", "手机：播放器保留声音按钮（宽度 381 px 起还有一条短音量条）；返回键会关闭 发现 → 搜索 的场景窗口，从其中的链接返回时会重新打开；演员页的缺失场景会滚动到可见处（补丁来自 stashtinker）。"],
+      ["ui", "Touch screens, both off by default: “Hold to preview” (hold a thumbnail to play its preview) and “Double tap to skip” in the player (patches by stashtinker).", "触摸屏（默认均关闭）：长按缩略图播放预览，以及在播放器中双击跳转（补丁来自 stashtinker）。", "settings::Double tap to skip (touch screens)"],
+      ["ui", "Performer tagger: a Favorite button next to Save marks the performer as a favorite when you save (idea by stashtinker).", "演员标记器：保存按钮旁的收藏按钮可在保存时将演员设为收藏（创意来自 stashtinker）。", "performer-tagger::.kb-tg-tools"],
+      ["ui", "Discover downloads: results with only a .torrent link can be pushed to qBittorrent too; a push category can be set (the connection test checks that qBittorrent has it); a stash-box that rejects a question says why instead of “blocked” (ideas and patches by stashtinker).", "发现下载：只有 .torrent 链接的结果也能推送到 qBittorrent；可设置推送分类（连接测试会检查 qBittorrent 中是否存在）；stash-box 拒绝查询时会说明原因而不是显示被拦截（创意与补丁来自 stashtinker）。", "discover::.ssd-dp-toolbar"],
+      ["ui", "Versus follows “Sound in previews”: with the switch off, both cards stay silent (by pastelfinches).", "对决遵循“预览声音”开关：关闭时两张卡片都静音（来自 pastelfinches）。", "versus::[data-vx=opts]"],
+    ],
+  },
+  {
     v: "3.147.0",
     date: "2026-11-20",
     items: [

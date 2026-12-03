@@ -567,4 +567,5 @@ export default {
   "Source: ": "Źródło: ",
   "scenes": "sceny",
   "performers": "wykonawcy",
+  "Push category (qBittorrent, case sensitive)": "Kategoria przy wysyłaniu (qBittorrent, wielkość liter ma znaczenie)",
 };

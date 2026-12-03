@@ -569,4 +569,5 @@ export default {
   "Source: ": "ソース: ",
   "scenes": "シーン",
   "performers": "パフォーマー",
+  "Push category (qBittorrent, case sensitive)": "プッシュするカテゴリ（qBittorrent、大文字小文字を区別）",
 };

@@ -179,16 +179,60 @@ export const daysAgo = (n) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+// local patch (2026-11-15): the phone's Back closes a window instead of leaving the page. The window adds a history entry with
+// the same address (the router follows hash changes only, so nothing moves) and Back takes it off. Closed another way (×, Escape,
+// the scrim), the window takes its entry off itself. A link of the window to a page of Stash UI leaves the entry where it is, with
+// the scene in it: Back from that page lands on it again and the page opens the window once more (adopt: it takes the entry over).
+let winSeq = 0;
+function holdBack(onBack, data, adopt) {
+  const id = ++winSeq;
+  try {
+    if (adopt) history.replaceState(Object.assign({}, history.state, { kbWin: id }), "", location.href);
+    else history.pushState({ kbWin: id, kbScene: data }, "", location.href);
+  } catch (e) {
+    return { release() {}, drop() {} };
+  }
+  let held = true;
+  const onPop = () => {
+    window.removeEventListener("popstate", onPop);
+    if (!held) return;
+    held = false;
+    onBack();
+  };
+  window.addEventListener("popstate", onPop);
+  const mine = () => !!(history.state && history.state.kbWin === id);
+  return {
+    // closed here: take the entry off (unless something else is on top by now)
+    release() {
+      window.removeEventListener("popstate", onPop);
+      if (held && mine()) history.back();
+      held = false;
+    },
+    // a page opens on top: the entry stays for the way back
+    drop() {
+      window.removeEventListener("popstate", onPop);
+      held = false;
+    },
+  };
+}
+
+// the window again, when Back lands on its entry (Discover > Search calls this once it is built)
+export function reopenBoxScene() {
+  const s = history.state && history.state.kbScene;
+  if (s && s.x && s.endpoint) openBoxScene(s.x, s, { adopt: true });
+}
+
 // A stash-box scene in a window: bigger cover, details, the performers (with the ones the library has linked), tags and the way on
-export function openBoxScene(x, { endpoint, name }) {
+export function openBoxScene(x, { endpoint, name }, { adopt = false } = {}) {
   const base = boxBase(endpoint);
   const title = x.title || x.id;
   const wrap = document.createElement("div");
   const meta = [x.date ? fmtDate(x.date) : "", x.studio, x.duration ? fmtDuration(x.duration) : ""].filter(Boolean).join(" · ");
+  // local patch: the × sits in a bar that sticks to the top of the window, so it stays in sight when the window scrolls (Find results)
   wrap.innerHTML = `
     <div class="kb-scrim kb-dialog-scrim"></div>
     <div class="kb-dialog kb-bsm" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-      <button type="button" class="kb-btn is-icon is-ghost kb-bsm-x" data-close aria-label="${t("Close")}">${icon("close")}</button>
+      <div class="kb-bsm-bar"><button type="button" class="kb-btn is-icon is-ghost kb-bsm-x" data-close aria-label="${t("Close")}">${icon("close")}</button></div>
       <span class="kb-bsm-cover">${x.image ? `<img alt="" data-cover="${esc(x.image)}">` : ""}</span>
       <h2>${esc(title)}</h2>
       ${meta ? `<p class="kb-bsm-meta">${esc(meta)}</p>` : ""}
@@ -207,14 +251,29 @@ export function openBoxScene(x, { endpoint, name }) {
       close();
     }
   };
-  const close = () => {
+  const shut = () => {
     wrap.remove();
     document.removeEventListener("keydown", onKey, true);
+  };
+  const back = holdBack(shut, { x, endpoint, name }, adopt); // (Back: the entry is gone already, only the window goes)
+  const close = () => {
+    if (!wrap.isConnected) return;
+    shut();
+    back.release();
   };
   document.addEventListener("keydown", onKey, true);
   wrap.querySelector(".kb-scrim").onclick = close;
   wrap.querySelector("[data-close]").onclick = close;
-  wrap.querySelector("[data-lib]").addEventListener("click", close);
+  // a link to a page of Stash UI (search the library, a performer of the library): the page opens on top, and Back from it brings
+  // this window back (its entry stays, with the scene)
+  wrap.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#/"]');
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    shut();
+    back.drop();
+    location.hash = a.getAttribute("href");
+  });
   const perfs = wrap.querySelector("[data-perfs]");
   const paint = (idx) => {
     perfs.innerHTML = (x.performers || [])
@@ -231,7 +290,6 @@ export function openBoxScene(x, { endpoint, name }) {
       .join("");
   };
   paint(null);
-  perfs.addEventListener("click", (e) => e.target.closest('a[href^="#/"]') && close());
   localPerformers(endpoint).then(paint, () => {});
   lazyCovers(wrap, endpoint, null);
   wrap.querySelector("[data-lib]").focus();
@@ -325,6 +383,23 @@ export function mountPerfPanel(main, p) {
   let active = "";
   const state = {};
   let gen = 0;
+  // local patch (2026-11-15): on a phone the panel lies below the header, out of sight. Opened, it comes into view; a tap on the
+  // lit button while the panel is out of sight brings it into view instead of closing it (that tap looked like "needs two taps")
+  const inView = () => {
+    const r = host.getBoundingClientRect();
+    return r.top < innerHeight * 0.6 && r.bottom > 80;
+  };
+  const reveal = () =>
+    requestAnimationFrame(() => {
+      if (!host.hidden && !inView()) host.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  const tap = (which) => {
+    if (active === which && !host.hidden && !inView()) return reveal();
+    const opening = active !== which;
+    const done = open(which);
+    if (opening) reveal();
+    return done;
+  };
   const open = async (which) => {
     const run = ++gen;
     if (active === which) {
@@ -356,13 +431,13 @@ export function mountPerfPanel(main, p) {
       if (run === gen) host.innerHTML = `<p class="kb-pst-wait is-err">${esc(String(err.message || err))}</p>`;
     }
   };
-  if (bStats) bStats.onclick = () => open("stats");
-  if (bMiss) bMiss.onclick = () => open("miss");
+  if (bStats) bStats.onclick = () => tap("stats");
+  if (bMiss) bMiss.onclick = () => tap("miss");
   // "Discover tab" of the Discover overview (stashDiscover) leaves a note: open the missing scenes of this performer right away
   try {
     if (bMiss && sessionStorage.getItem("SSD:dp:openTab") === String(p.id)) {
       sessionStorage.removeItem("SSD:dp:openTab");
-      open("miss");
+      tap("miss"); // local patch: and into view
     }
   } catch (e) {
     /* no session storage */

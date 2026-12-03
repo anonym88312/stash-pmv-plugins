@@ -9,7 +9,17 @@ import { cardAspect, previewsOn, nsfwKeeps, tileWall } from "./display.js";
 import { cardText } from "./markdown.js";
 
 // Stash files animated GIFs as video files (codec "gif") but serves the GIF itself: those are images
-export const isGif = (vf) => !!vf && vf.__typename === "VideoFile" && (/gif/i.test(vf.format || "") || /gif/i.test(vf.video_codec || "") || /\.gif$/i.test(vf.basename || vf.path || ""));
+// local patch (2026-11-16): how many previews the Wall plays at once, kept in this browser (so the phone and the PC each
+// have their own). More is livelier, fewer is smoother (a slower phone may want fewer). Nothing chosen: 48
+export const WALL_PLAY_STEPS = [2, 4, 6, 9, 12, 18, 24, 36, 48];
+export const WALL_PLAY_DEFAULT = 48;
+export function wallPlayCount() {
+  const n = Number(store.get("wallPlay", 0));
+  return WALL_PLAY_STEPS.includes(n) ? n : WALL_PLAY_DEFAULT;
+}
+// Touch screens, when switched on (Settings → Lists and thumbnails): holding a thumbnail plays its preview
+const holdPreview = () => !!store.get("touchHold", false);
+export const isGif =(vf) => !!vf && vf.__typename === "VideoFile" && (/gif/i.test(vf.format || "") || /gif/i.test(vf.video_codec || "") || /\.gif$/i.test(vf.basename || vf.path || ""));
 
 export function toPiece(kind, x, favId) {
   const tags = x.tags || [];
@@ -323,6 +333,7 @@ export class Hang {
     if (this.zip) this.zip.destroy();
     closeScPop();
     window.removeEventListener("scroll", closeScPop, true);
+    window.removeEventListener("scroll", this.onTouchScroll, true);
     this.io.disconnect();
     this.ro.disconnect();
     this.stopPreview();
@@ -415,7 +426,10 @@ export class Hang {
     const W = this.el.clientWidth;
     if (!W) return;
     const H = this.rowH;
-    const G = tileWall() ? 0 : this.gap;
+    // local patch (2026-11-15): the Wall view (scenes) of classic Stash: tight 16:9 tiles, their previews play by themselves
+    const wall = this.wallOn();
+    this.rowsEl.classList.toggle("is-wall", wall);
+    const G = tileWall() || wall ? 0 : this.gap;
     const rows = [];
     let row = [];
     let sum = 0;
@@ -441,7 +455,7 @@ export class Hang {
     // (an anchor that is gone, or a page without items: at the end)
     this.extras.forEach((x) => placed.has(x) || seq.push(x.piece));
     // Card view (scenes): a grid of cards, the picture with its details below – instead of the justified rows
-    const cards = !!(this.opts.cards && this.opts.cards());
+    const cards = !wall && !!(this.opts.cards && this.opts.cards());
     this.rowsEl.classList.toggle("is-cards", cards);
     if (cards) {
       this.rowsEl.style.setProperty("--cardw", Math.round(H * 1.4) + "px");
@@ -475,7 +489,7 @@ export class Hang {
       return;
     }
     for (const p of seq) {
-      const ar = cardAspect() || Math.min(3, Math.max(0.42, p.w / p.h || 1)); // (posters / scenes: every thumbnail the same shape)
+      const ar = (wall && 16 / 9) || cardAspect() || Math.min(3, Math.max(0.42, p.w / p.h || 1)); // (posters / scenes: every thumbnail the same shape)
       row.push([p, ar]);
       sum += ar;
       if (sum * H + G * (row.length - 1) >= W) {
@@ -646,6 +660,7 @@ export class Hang {
     });
     window.addEventListener("scroll", closeScPop, true);
     this.el.addEventListener("pointerover", (e) => {
+      if (e.pointerType === "touch" && holdPreview()) return; // (a hold plays the preview then, below)
       const n = e.target.closest(".kb-piece");
       if (!n || n === this.hoverNode) return;
       this.hoverNode = n;
@@ -655,17 +670,76 @@ export class Hang {
       if (!p || !p.preview || !previewsOn()) return;
       this.previewTimer = setTimeout(() => this.startPreview(n, p), 280);
     });
-    this.el.addEventListener("pointerleave", () => {
+    this.el.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "touch" && this.touchPreview) return; // (the finger lifted: a held preview keeps playing)
       this.hoverNode = null;
       this.stopPreview();
     });
     this.el.addEventListener("pointerout", (e) => {
+      if (e.pointerType === "touch" && this.touchPreview) return;
       const n = e.target.closest(".kb-piece");
       if (n && !n.contains(e.relatedTarget)) {
         if (this.hoverNode === n) this.hoverNode = null;
         this.stopPreview();
       }
     });
+    // local patch (2026-11-15): touch screens have no hover. Holding a card still for a moment plays its preview (instead of
+    // the browser's link menu). It keeps playing after the finger lifts, until the next touch or a scroll; a tap on the card opens
+    // the scene as always. The click that ends the hold itself doesn't open it.
+    let hold = null; // { timer, x, y }: a finger down on a card, not yet long enough
+    let held = false; // this touch started a preview
+    const cancelHold = () => {
+      if (hold) clearTimeout(hold.timer);
+      hold = null;
+    };
+    const endTouchPreview = () => {
+      if (!this.touchPreview) return;
+      this.touchPreview = false;
+      this.stopPreview();
+    };
+    this.el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch" || !holdPreview()) return;
+      cancelHold();
+      held = false;
+      const n = e.target.closest(".kb-piece");
+      if (this.touchPreview && this.previewNode !== n) endTouchPreview();
+      if (!n || !this.el.contains(n) || this.selected.size) return;
+      const p = n._piece;
+      if (!p || !p.preview || p.foreign || n._auto || !previewsOn()) return;
+      if (this.touchPreview && this.previewNode === n) return; // (already playing: this tap opens the scene)
+      hold = {
+        x: e.clientX,
+        y: e.clientY,
+        timer: setTimeout(() => {
+          hold = null;
+          held = true;
+          this.stopPreview();
+          this.touchPreview = true;
+          this.startPreview(n, p);
+        }, 450),
+      };
+    });
+    this.el.addEventListener("pointermove", (e) => {
+      if (hold && e.pointerType === "touch" && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) cancelHold();
+    });
+    this.el.addEventListener("pointerup", (e) => e.pointerType === "touch" && cancelHold());
+    this.el.addEventListener("pointercancel", (e) => e.pointerType === "touch" && cancelHold());
+    this.el.addEventListener(
+      "click",
+      (e) => {
+        if (!held) return;
+        held = false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true
+    );
+    this.el.addEventListener("contextmenu", (e) => {
+      if ((hold || held || this.touchPreview) && e.target.closest(".kb-piece")) e.preventDefault();
+    });
+    this.el.classList.toggle("kb-hold", holdPreview()); // (no link menu or text selection on the cards then)
+    this.onTouchScroll = () =>this.touchPreview && endTouchPreview(); // (taken off again in destroy)
+    window.addEventListener("scroll", this.onTouchScroll, true);
   }
 
   startPreview(n, p) {
@@ -701,17 +775,30 @@ export class Hang {
   // "Play by themselves" (Settings → Hover previews, or the Autoplay button over the list): the previews of the thumbnails in view run
   // muted and in a loop, like the wall of classic Stash – at most a dozen at once, the ones nearest the middle of the screen.
   autoOn() {
-    return store.get("previewMode", "on") === "auto";
+    return store.get("previewMode", "on") === "auto" || this.wallOn();
+  }
+  // local patch: the Wall view is on (media.js passes opts.wall for scenes)
+  wallOn() {
+    return !!(this.opts.wall && this.opts.wall());
   }
   autoWatch() {
     if (!this.autoOn()) return this.autoStop();
+    // local patch (2026-11-15): on the Wall the previews start a screen and a half before they scroll into view, so a tile
+    // comes in already playing (like classic Stash's wall, where every tile of the page plays) instead of popping in late
+    const wall = this.wallOn();
+    if (this.autoIO && this.autoIOWall !== wall) {
+      this.autoIO.disconnect();
+      this.autoIO = null;
+      this.autoSeen.clear();
+    }
     if (!this.autoIO) {
+      this.autoIOWall = wall;
       this.autoIO = new IntersectionObserver(
         (es) => {
-          for (const e of es) e.intersectionRatio >= 0.4 ? this.autoSeen.add(e.target) : this.autoSeen.delete(e.target);
+          for (const e of es) (wall ? e.isIntersecting : e.intersectionRatio >= 0.4) ? this.autoSeen.add(e.target) : this.autoSeen.delete(e.target);
           this.autoSoon();
         },
-        { threshold: [0, 0.4] }
+        wall ? { rootMargin: "150% 0px", threshold: [0] } : { threshold: [0, 0.4] }
       );
     }
     for (const n of this.nodes.values()) {
@@ -727,7 +814,7 @@ export class Hang {
   autoPlay() {
     if (!this.autoOn() || document.hidden) return;
     const mid = innerHeight / 2;
-    const most = matchMedia("(pointer: coarse)").matches ? 6 : 12;
+    const most = this.wallOn() ? wallPlayCount() : matchMedia("(pointer: coarse)").matches ? 6 : 12; // (local patch: the wall's own number)
     const near = [...this.autoSeen]
       .filter((n) => n.isConnected)
       .map((n) => {

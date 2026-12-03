@@ -8245,7 +8245,8 @@
       actions.appendChild(openLinkBtn);
     }
 
-    if (res.magnet) {
+    // local patch: results with only a .torrent link can be pushed too (the backend fetches the file)
+    if (res.magnet || /^(https?:\/\/|magnet:)/i.test(res.link || "")) {
       var pushBtn = document.createElement("button");
       pushBtn.type = "button";
       pushBtn.className = "ssd-dp-btn tonal sm";
@@ -8253,7 +8254,7 @@
       pushBtn.onclick = function () {
         pushBtn.disabled = true;
         pushBtn.textContent = tc("推送中...", "Pushing...");
-        runPluginOp({ mode: "push_download", magnet: res.magnet }).then(function () {
+        runPluginOp({ mode: "push_download", magnet: res.magnet || "", link: res.magnet ? "" : res.link }).then(function () {
           pushBtn.textContent = tc("已推送 ✓", "Pushed ✓");
           pushBtn.classList.add("ok");
           setTimeout(function () {

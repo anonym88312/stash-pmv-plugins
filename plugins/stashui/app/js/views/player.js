@@ -132,6 +132,7 @@ export async function render(host, params, query = {}) {
         <video class="kb-video" playsinline preload="auto" poster="${esc(x.paths.screenshot || "")}"></video>
         <div class="kb-bigplay" data-bigplay hidden>${icon("play")}</div>
         <div class="kb-seekflash" data-seekflash aria-hidden="true"></div>
+        <div class="kb-dtap" data-dtap aria-hidden="true"><span></span></div>
         <div class="kb-resume-hint" data-resume hidden></div>
         <div class="kb-topbar">
           <button class="kb-btn is-icon is-ghost" data-close aria-label="${t("Close (Esc)")}" title="${t("Close (Esc)")}">${icon("back")}</button>
@@ -762,7 +763,7 @@ export async function render(host, params, query = {}) {
   const GRACE_MS = 2500;
   let idle;
   let gone;
-  const wake = () => {
+  const wake = (ms) => {
     stage.classList.remove("is-idle", "is-gone");
     clearTimeout(idle);
     clearTimeout(gone);
@@ -770,7 +771,7 @@ export async function render(host, params, query = {}) {
       if (v.paused) return;
       stage.classList.add("is-idle");
       gone = setTimeout(() => stage.classList.add("is-gone"), GRACE_MS);
-    }, IDLE_MS);
+    }, typeof ms === "number" ? ms : IDLE_MS); // (local patch: a double tap's skip keeps them longer, DTAP_SHOW)
   };
   stage.addEventListener("pointermove", wake);
   wake();
@@ -854,6 +855,52 @@ export async function render(host, params, query = {}) {
   ["pointerup", "pointercancel"].forEach((ev) => stage.addEventListener(ev, (e) => boost && e.pointerId === boost.id && boostEnd()));
   stage.addEventListener("contextmenu", (e) => lastPointer !== "mouse" && (e.target === v || e.target.classList.contains("kb-screen")) && e.preventDefault());
 
+  // Touch, when switched on (Settings → Video player; patch by stashtinker): a double tap on the picture skips – right half
+  // forward, left half back –, and each tap right after on the same side skips once more (the side shows how far); the controls
+  // then stay 5 s, not 2.6. A single tap still pauses (or only brings the controls back), a moment later, once no second tap
+  // came. The mouse is as before (a click pauses at once, a double click is fullscreen).
+  const dtapMode = () => store.get("player", {}).dtap || "off"; // off | 10 (10 s both ways) | 30 (10 s on, 30 s back)
+  const DTAP_GAP = 300; // ms: the second tap of a double tap
+  const DTAP_MORE = 800; // ms: one more tap on the same side skips again
+  const DTAP_FWD = 10;
+  const DTAP_SHOW = 5000; // ms the controls stay after a skip (else IDLE_MS): where it landed can be read
+  let dtap = null; // the tap before, its pause waiting: { at, side, run, timer }
+  let dtapRun = null; // skipping: { side, total, until }
+  let dtapHide = 0;
+  function tapPicture(e, woke) {
+    const r = v.getBoundingClientRect();
+    const side = e.clientX < r.left + r.width / 2 ? -1 : 1;
+    const now = Date.now();
+    if (dtapRun && now < dtapRun.until && side === dtapRun.side) return dtapSkip(side);
+    if (dtap && now - dtap.at < DTAP_GAP && side === dtap.side) {
+      clearTimeout(dtap.timer);
+      dtap = null;
+      return dtapSkip(side);
+    }
+    if (dtap) {
+      clearTimeout(dtap.timer); // (a tap on the other side: the one before counts as a tap of its own)
+      dtap.run();
+    }
+    dtapRun = null;
+    const run = () => (woke ? undefined : toggle());
+    dtap = { at: now, side, run, timer: setTimeout(() => ((dtap = null), run()), DTAP_GAP) };
+  }
+  function dtapSkip(side) {
+    const now = Date.now();
+    const s = side > 0 ? DTAP_FWD : -(dtapMode() === "30" ? 30 : 10);
+    if (!dtapRun || dtapRun.side !== side || now >= dtapRun.until) dtapRun = { side, total: 0 };
+    dtapRun.total += s;
+    dtapRun.until = now + DTAP_MORE;
+    seekTo(v.currentTime + s); // (no note in the middle: the side says it)
+    wake(DTAP_SHOW);
+    const b = $("[data-dtap]");
+    if (!b) return;
+    b.className = "kb-dtap is-on " + (side > 0 ? "is-right" : "is-left");
+    b.firstElementChild.textContent = side > 0 ? `» +${dtapRun.total} s` : `« −${-dtapRun.total} s`;
+    clearTimeout(dtapHide);
+    dtapHide = setTimeout(() => b.classList.remove("is-on"), 650);
+  }
+
   host.addEventListener("click", (e) => {
     const el = e.target;
     const woke = tapWoke;
@@ -862,7 +909,7 @@ export async function render(host, params, query = {}) {
     if (Date.now() - swiped < 400 && (el === v || el.classList.contains("kb-screen"))) return;
     if (el.closest("[data-close]")) return closeOverlay();
     if (el.closest("[data-play]") || el.closest("[data-bigplay]")) return toggle();
-    if (el === v) return woke ? undefined : toggle();
+    if (el === v) return lastPointer === "mouse" || dtapMode() === "off" ? (woke ? undefined : toggle()) : tapPicture(e, woke);
     if (el.closest(".kb-vr")) return woke || vr.dragged() ? undefined : toggle(); // a drag looks around, a click pauses
     if (el.closest("[data-next]")) return next(1);
     if (el.closest("[data-prev]")) return next(-1);
@@ -2045,6 +2092,8 @@ export async function render(host, params, query = {}) {
   }
 
   return () => {
+    if (dtap) clearTimeout(dtap.timer); // local patch: a tap's pause still waiting doesn't reach the mini player
+    clearTimeout(dtapHide);
     if (handy) handy.stop(); // the Handy stops with the player
     if (handyAway) document.removeEventListener("pointerdown", handyAway, true);
     // a changed cover goes to Stash now (and keeps trying in the background if needed)

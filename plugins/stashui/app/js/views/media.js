@@ -9,7 +9,7 @@ import { findItems, findIds, favoriteTagId, setFavorite, bulkUpdate, destroyItem
 import { ensureTiers, hasTiers } from "../tiers.js";
 import { restrictIds, critInfo, critKinds, parseCrit, critStr, critText, sortByCrit, openCritFilter } from "../ratingx.js";
 import { TIERS } from "../versusx.js";
-import { toPiece, Hang } from "../pieces.js";
+import { toPiece, Hang, WALL_PLAY_STEPS, wallPlayCount } from "../pieces.js";
 import { app, setQuery, go, setQueueCount } from "../main.js";
 import { tagPicker } from "./tagpicker.js";
 import { perfPicker, hasPerformers } from "./perfpicker.js";
@@ -95,8 +95,9 @@ export function mediaBrowser(host, opts) {
         <button class="kb-btn" data-filter>${icon("filter")}<span>${t("Filter")}</span></button>
         <span class="kb-xtool" data-xtool></span>
         <span class="kb-spacer"></span>
-        ${kinds.includes("scene") ? `<span class="kb-seg" data-viewseg hidden title="${esc(t("How scenes are shown"))}"><button type="button" data-view="tiles">${t("Tiles")}</button><button type="button" data-view="cards">${t("Cards")}</button></span>` : ""}
+        ${kinds.includes("scene") ? `<span class="kb-seg" data-viewseg hidden title="${esc(t("How scenes are shown"))}"><button type="button" data-view="tiles">${t("Tiles")}</button><button type="button" data-view="cards">${t("Cards")}</button><button type="button" data-view="wall" title="${esc(t("Like the wall of classic Stash: tight tiles, every preview in view plays by itself"))}">${t("Wall")}</button></span>` : ""}
         ${kinds.includes("scene") ? `<button type="button" class="kb-btn is-ghost" data-auto title="${t("All previews in view play by themselves, like the wall of classic Stash")}"></button>` : ""}
+        ${kinds.includes("scene") ? `<select class="kb-field kb-wallplay" data-wallplay hidden title="${esc(t("How many wall previews play at once. Fewer is smoother on a phone; kept for this browser"))}" aria-label="${esc(t("Previews playing at once"))}">${WALL_PLAY_STEPS.map((n) => `<option value="${n}">${n} ${t("playing")}</option>`).join("")}</select>` : ""}
         ${kinds.includes("scene") ? `<button type="button" class="kb-btn is-ghost" data-mute title="${t("Sound in hover previews")}"></button>` : ""}
         <label class="kb-range" title="${t("Thumbnail size")}">${icon("image")}<input type="range" min="130" max="480" step="10" data-rowh value="${rowH()}" aria-label="${t("Size")}"></label>
         ${opts.playlist ? `<select class="kb-field kb-plpick" data-plpick hidden title="${t("Your saved filters – the playlists made from this list")}" aria-label="${t("Saved filters")}"></select>` : ""}
@@ -146,11 +147,14 @@ export function mediaBrowser(host, opts) {
   // Sound in the hover previews: the same switch as on the home page and in Settings → Player and previews
   // Tiles (justified rows) or cards (picture with details) for scenes – kept in this browser
   const cardsOn = () => kind === "scene" && !!store.get("sceneCards", false);
+  // local patch (2026-11-15): a third way, the Wall of classic Stash (kept in this browser like the others)
+  const wallOn = () => kind === "scene" && !!store.get("sceneWall", false);
+  const viewNow = () => (wallOn() ? "wall" : cardsOn() ? "cards" : "tiles");
   const paintView = () => {
     const seg = $("[data-viewseg]");
     if (!seg) return;
     seg.hidden = kind !== "scene";
-    seg.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("is-on", (b.dataset.view === "cards") === !!store.get("sceneCards", false)));
+    seg.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("is-on", b.dataset.view === (kind === "scene" ? viewNow() : "tiles")));
   };
   const paintMute = () => {
     const b = $("[data-mute]");
@@ -168,7 +172,13 @@ export function mediaBrowser(host, opts) {
     b.innerHTML = `${icon("play")}<span>${t("Autoplay")}</span>`;
     b.setAttribute("aria-pressed", on);
     b.classList.toggle("is-on", on);
-    b.hidden = kind !== "scene";
+    b.hidden = kind !== "scene" || wallOn(); // (local patch: the wall plays by itself)
+    // local patch: the wall's "N playing" in its place
+    const w = $("[data-wallplay]");
+    if (w) {
+      w.hidden = !wallOn();
+      w.value = String(wallPlayCount());
+    }
   };
 
   function renderTools() {
@@ -414,6 +424,7 @@ export function mediaBrowser(host, opts) {
       rowHeight: rowH(),
       zipper: true,
       cards: cardsOn,
+      wall: wallOn, // local patch
       fetchPage: async (page) => {
         await ensureTiers(); // (the badge on the cards, and the tier filter)
         const ids = await restrictIds(kind, st); // tier and detailed-rating filters (and "sorted by a criterion": those that have it)
@@ -622,7 +633,10 @@ export function mediaBrowser(host, opts) {
     const vw = e.target.closest("[data-view]");
     if (vw) {
       store.set("sceneCards", vw.dataset.view === "cards");
+      store.set("sceneWall", vw.dataset.view === "wall"); // local patch
       paintView();
+      paintAuto();
+      if (hang) hang.stopPreview();
       return hang && hang.layout();
     }
     if (e.target.closest("[data-auto]")) {
@@ -686,6 +700,11 @@ export function mediaBrowser(host, opts) {
     if (e.target.closest("[data-plsave]")) return savePlaylist();
   });
   host.addEventListener("change", (e) => {
+    // local patch: how many previews the wall plays at once (this browser)
+    if (e.target.matches && e.target.matches("[data-wallplay]")) {
+      store.set("wallPlay", Number(e.target.value));
+      return hang && hang.autoPlay();
+    }
     const el = e.target;
     if (el.matches("[data-sort]")) {
       st.sort = el.value;

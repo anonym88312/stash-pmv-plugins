@@ -461,6 +461,8 @@ html.kb-glass .kb-scpop { border-color: var(--glass-edge); background: var(--gla
 .kb-piece > img { opacity: 0; }
 .kb-piece > img.is-loaded { opacity: 1; }
 .kb-piece > video { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+/* "Hold to preview" on touch screens: no link menu or text selection on the thumbnails then */
+@media (pointer: coarse) { .kb-hold .kb-piece, .kb-hold .kb-piece img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }
 .kb-piece.is-previewing > video { opacity: 1; }
 .kb-piece > .kb-piece-anim { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .kb-piece.is-previewing > .kb-piece-anim { opacity: 1; }
@@ -599,7 +601,7 @@ html.kb-glass .kb-room.is-hidden .kb-room-art { background: linear-gradient(135d
 
 /* Tag list */
 /* Tags as cards: a picture (or the initial), the name and counts; the mouse resting on one plays a marker of the tag */
-.kb-tagcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.kb-tagcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tagw, 220px), 100%), 1fr)); gap: 14px; }
 .kb-tagcard { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--bg-3); border-radius: 8px; background: var(--bg-2); transition: box-shadow .2s ease; }
 .kb-tagcard:hover { box-shadow: 0 0 0 2px var(--pink); }
 .kb-tagcard-pic { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; background: var(--base); }
@@ -2080,6 +2082,8 @@ html.kb-glass .kb-rbadge.is-plain { box-shadow: inset 0 0 0 1px var(--glass-edge
 /* Performer page: statistics and missing scenes */
 .kb-pst-panel { margin: 0 0 22px; padding: 16px; border: 1px solid var(--bg-3); border-radius: 14px; background: var(--bg-2); }
 .kb-pst-panel[hidden] { display: none !important; }
+/* local patch: brought into view (opened from Discover) it stays clear of the menu button on a phone */
+.kb-pst-panel { scroll-margin-top: 68px; }
 .kb-pst-wait { margin: 4px 0; color: var(--text-2); font: 500 14px/1.45 var(--f-text); }
 .kb-pst-wait.is-err { color: var(--bad, #ff6b6b); }
 .kb-pst-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 14px; }
@@ -2171,7 +2175,13 @@ html.kb-glass .kb-news-go { border-color: var(--glass-edge); }
 .kb-pst-days { width: 76px !important; height: 32px; padding: 0 8px; }
 .kb-disc-days { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font: 600 13px/1.3 var(--f-label); }
 .kb-dialog.kb-bsm { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 0 0 20px; }
-.kb-bsm > :not(.kb-bsm-cover):not(.kb-bsm-x) { margin-left: 24px; margin-right: 24px; }
+/* local patch: the visible height (100vh reaches behind a phone browser's bars, the × at the top was hidden there), and the × in a
+   bar that sticks to the top of the window while it scrolls */
+.kb-dialog.kb-bsm { max-height: calc(100dvh - 24px); }
+/* local patch: scrolling the window to its end doesn't carry on to the page under it (on a phone that slid Chrome's address bar away) */
+.kb-dialog.kb-bsm { overscroll-behavior: contain; }
+.kb-dialog.kb-bsm > .kb-bsm-bar { position: sticky; top: 0; z-index: 3; height: 0; margin: 0; }
+.kb-bsm > :not(.kb-bsm-cover):not(.kb-bsm-x):not(.kb-bsm-bar) { margin-left: 24px; margin-right: 24px; }
 .kb-bsm h2 { margin-top: 18px; }
 .kb-bsm-cover { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px 6px 0 0; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .kb-bsm-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity .25s; }
@@ -2395,6 +2405,11 @@ html.kb-wall .kb-rows:not(.is-cards) .kb-row { gap: 0; margin-bottom: 0; }
 html.kb-wall.kb-glass.kb-fx .kb-rows:not(.is-cards) .kb-piece, html.kb-wall .kb-rows:not(.is-cards) .kb-piece { border-radius: 0; }
 html.kb-wall .kb-rows:not(.is-cards) .kb-piece:hover, html.kb-wall.kb-glass.kb-fx .kb-rows:not(.is-cards) .kb-piece:hover { box-shadow: inset 0 0 0 3px var(--pink); }
 html.kb-wall .kb-rows:not(.is-cards) .kb-piece.is-picked { box-shadow: inset 0 0 0 4px var(--pink); }
+/* local patch: the Wall view of the scenes (classic Stash's wall): tight square-edged 16:9 tiles */
+.kb-rows.is-wall .kb-row { gap: 0; margin-bottom: 0; }
+.kb-rows.is-wall .kb-piece, html.kb-glass.kb-fx .kb-rows.is-wall .kb-piece { border-radius: 0; }
+.kb-rows.is-wall .kb-piece:hover { box-shadow: inset 0 0 0 3px var(--pink); }
+.kb-rows.is-wall .kb-piece.is-picked { box-shadow: inset 0 0 0 4px var(--pink); }
 
 /* The zipper (fast scrolling in the lists) */
 .kb-zip { position: fixed; top: 50%; right: 20px; z-index: 30; width: 34px; height: min(70vh, 560px); transform: translateY(-50%); opacity: .4; transition: opacity .2s ease; touch-action: none; user-select: none; }
@@ -2408,3 +2423,13 @@ body.kb-noscroll .kb-zip { display: none; }
 html.kb-glass .kb-zip-track { background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .28) 0 6px, transparent 6px 12px); }
 html.kb-glass .kb-zip-knob { border: 1px solid var(--glass-edge); background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .3) 0 2px, transparent 2px 6px), color-mix(in srgb, var(--pink) 62%, transparent); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 8px 22px rgba(0, 0, 0, .35); }
 @media (max-width: 760px) { .kb-zip { right: 4px; width: 30px; } }
+
+/* Wall view: the "playing" choice sits in the toolbar */
+.kb-toolbar .kb-wallplay { flex: none; width: auto; }
+/* Performer tagger: the Favorite button beside Save */
+.kb-ptg-fav.is-on { color: var(--pink); box-shadow: inset 0 0 0 1px var(--pink); }
+.kb-ptg-fav.is-on .kb-ic path { fill: currentColor; }
+html.kb-glass .kb-ptg-fav.is-on { background: color-mix(in srgb, var(--pink) 22%, transparent); }
+.kb-ptg-isfav { display: inline-flex; align-items: center; gap: 6px; color: var(--pink); font: 600 13px/1.3 var(--f-label); }
+.kb-ptg-isfav .kb-ic { width: 17px; height: 17px; }
+.kb-ptg-isfav .kb-ic path { fill: currentColor; }

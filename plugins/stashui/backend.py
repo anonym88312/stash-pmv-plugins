@@ -105,6 +105,7 @@ Called through Stash's `runPluginOperation` (interface: raw):
 """
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -2127,6 +2128,15 @@ def box_gql(stash, args):
         with urllib.request.urlopen(req, timeout=timeout) as res:
             raw = res.read()
     except urllib.error.HTTPError as e:
+        # A stash-box answers a question it doesn't understand (a sort an older box doesn't know, say) with HTTP 422 or 400 and the
+        # errors as JSON: those go on as "errors", so the page can say what is wrong instead of "blocked"
+        if e.code in (400, 422):
+            try:
+                d = json.loads(e.read().decode("utf-8", "replace"))
+            except Exception:  # noqa: BLE001
+                d = None
+            if isinstance(d, dict) and isinstance(d.get("errors"), list) and d["errors"]:
+                return {"errors": d["errors"]}
         return box_http_error(e)
     except (socket.timeout, TimeoutError):
         return {"kind": "timeout", "message": "timeout"}
@@ -2399,14 +2409,99 @@ def ssd_downloader(cfg):
     return kind, base
 
 
-def ssd_push_qbittorrent(cfg, base, magnet):
+# Results that carry only a .torrent link (some trackers through Jackett) are fetched here, on the computer Stash runs on, and
+# handed to qBittorrent as a file. The link comes from a search result, so it is not trusted: only http(s), only Jackett itself or an
+# address on the public internet (checked again after every redirect – never file:// or another machine of the home network), at
+# most 10 MB, and nothing of what comes back reaches the page.
+SSD_TORRENT_MAX = 10 * 1024 * 1024
+SSD_LOOPBACK = ("localhost", "127.0.0.1", "::1")
+
+
+class SsdNoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def ssd_torrent_url_ok(url, jackett):
+    try:
+        p, j = urllib.parse.urlparse(url), urllib.parse.urlparse(jackett)
+        if p.scheme.lower() not in ("http", "https") or not p.hostname:
+            return False
+        port = p.port or (443 if p.scheme.lower() == "https" else 80)
+        if j.hostname:
+            jport = j.port or (443 if j.scheme.lower() == "https" else 80)
+            same = p.hostname == j.hostname or (p.hostname in SSD_LOOPBACK and j.hostname in SSD_LOOPBACK)
+            if same and port == jport:
+                return True
+        found = socket.getaddrinfo(p.hostname, port, proto=socket.IPPROTO_TCP)
+        return bool(found) and all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in found)
+    except (ValueError, OSError):
+        return False
+
+
+def ssd_fetch_torrent(link, jackett, timeout=30):
+    """(magnet, data): a .torrent link ends in a magnet (Jackett redirects some sites to one) or in the file's bytes."""
+    opener = urllib.request.build_opener(SsdNoRedirect)
+    url = link
+    for _ in range(6):
+        if not ssd_torrent_url_ok(url, jackett):
+            raise ValueError("This .torrent link isn't fetched: it points neither at your Jackett nor at a public web address.")
+        try:
+            with opener.open(urllib.request.Request(url, headers={"User-Agent": "Stash-UI-plugin"}), timeout=timeout) as resp:
+                data = resp.read(SSD_TORRENT_MAX + 1)
+        except urllib.error.HTTPError as e:
+            loc = (e.headers or {}).get("Location") if e.code in (301, 302, 303, 307, 308) else None
+            if not loc:
+                raise RuntimeError(f"Downloading the .torrent failed (HTTP {e.code})")
+            if loc.startswith("magnet:"):
+                return loc, b""
+            url = urllib.parse.urljoin(url, loc)
+            continue
+        except (urllib.error.URLError, OSError) as e:
+            raise RuntimeError(f"Downloading the .torrent failed: {getattr(e, 'reason', e)}")
+        if len(data) > SSD_TORRENT_MAX or not data.startswith(b"d") or b"4:info" not in data:
+            raise RuntimeError("The link did not return a .torrent file.")
+        return "", data
+    raise RuntimeError("Too many redirects while downloading the .torrent")
+
+
+def ssd_post_multipart(url, fields, files, headers=None, timeout=30):
+    boundary = "----stashui" + secrets.token_hex(12)
+    parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8") for k, v in fields.items()]
+    for k, (name, data) in files.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"; filename="{name}"\r\nContent-Type: application/x-bittorrent\r\n\r\n'.encode("utf-8") + data + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    h = dict(headers or {})
+    h["Content-Type"] = "multipart/form-data; boundary=" + boundary
+    req = urllib.request.Request(url, data=b"".join(parts), headers=h, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, (e.read().decode("utf-8", errors="replace") if e.fp else "")
+    except Exception as e:  # noqa: BLE001
+        return 0, str(e)
+
+
+def ssd_category(cfg):
+    return str(cfg.get("downloaderCategory") or "").replace("\r", " ").replace("\n", " ").strip()
+
+
+def ssd_push_qbittorrent(cfg, base, magnet, torrent=b""):
     status, body, headers = ssd_http(base + "/api/v2/auth/login", "POST", {"username": str(cfg.get("downloaderUsername") or ""), "password": str(cfg.get("downloaderPassword") or "")}, timeout=15)
     if not (status == 204 or (status == 200 and body.strip() == "Ok.")):  # 5.3 answers 204 without a body
         raise RuntimeError(f"qBittorrent login failed (HTTP {status}): {body[:100]}")
     cookie = ssd_session_cookie(headers)
     if not cookie:
         raise RuntimeError("qBittorrent login did not return a session cookie.")
-    status, body, _ = ssd_http(base + "/api/v2/torrents/add", "POST", {"urls": magnet}, {"Cookie": cookie}, timeout=15)
+    category = ssd_category(cfg)  # empty = no category
+    fields = {"category": category} if category else {}
+    if torrent:
+        status, body = ssd_post_multipart(base + "/api/v2/torrents/add", fields, {"torrents": ("stashui.torrent", torrent)}, {"Cookie": cookie})
+    else:
+        status, body, _ = ssd_http(base + "/api/v2/torrents/add", "POST", dict(fields, urls=magnet), {"Cookie": cookie}, timeout=15)
+    if status == 200 and body.strip().lower().startswith("fails"):
+        raise RuntimeError("qBittorrent refused the torrent (already added, or not a valid torrent)")
     if status != 200:
         raise RuntimeError(f"qBittorrent add failed (HTTP {status}): {body[:200]}")
     return {"mode": "push_download", "ok": True, "message": "Pushed to downloader"}
@@ -2482,19 +2577,28 @@ def ssd_push_motrix(cfg, base, magnet):
 
 
 def ssd_push(stash, args):
-    """Hand a magnet link to the downloader: qBittorrent or Motrix."""
+    """Hand a magnet link (or, for qBittorrent, a .torrent link) to the downloader: qBittorrent or Motrix."""
     magnet = str(args.get("magnet") or "").strip()
-    if not magnet.startswith("magnet:"):
+    link = str(args.get("link") or "").strip()
+    if not magnet.startswith("magnet:") and not re.match(r"^(https?://|magnet:)", link, re.I):
         raise ValueError("No magnet link provided.")
     cfg = ssd_settings(stash)
+    torrent = b""
+    if not magnet.startswith("magnet:"):
+        if link.startswith("magnet:"):
+            magnet = link
+        else:
+            magnet, torrent = ssd_fetch_torrent(link, str(cfg.get("jackettUrl") or "").strip())
     kind, base = ssd_downloader(cfg)
     if not base:
         raise ValueError("Downloader URL not configured.")
     if not re.match(r"^https?://", base, re.I):
         raise ValueError("The downloader URL has to start with http:// or https://")
     if kind in ("qbittorrent", "qb", "qbit"):
-        return ssd_push_qbittorrent(cfg, base, magnet)
+        return ssd_push_qbittorrent(cfg, base, magnet, torrent)
     if kind in ("motrix", "motrix2", "aria2"):
+        if torrent:
+            raise ValueError("Motrix only takes magnet links here.")
         return ssd_push_motrix(cfg, base, magnet)
     raise ValueError(f"Unsupported downloader type: {kind}. Use qbittorrent or motrix.")
 
@@ -2566,7 +2670,32 @@ def ssd_test_downloader(cfg):
                                 qb["hint"] = f"Default save path {sp}"
                         except (ValueError, AttributeError):
                             pass
+                    ssd_test_category(qb, cfg, base, cookie)
     return qb
+
+
+def ssd_test_category(qb, cfg, base, cookie):
+    """qBittorrent creates a category it doesn't have when a torrent asks for it, and the names are case sensitive: a typo in
+    Discover → Settings would quietly make a new one. The connection test looks the push category up and says so."""
+    category = ssd_category(cfg)
+    if not category:
+        return
+    st, body, _ = ssd_http(base + "/api/v2/torrents/categories", headers={"Cookie": cookie}, timeout=10)
+    try:
+        cats = json.loads(body) if st == 200 else None
+    except ValueError:
+        cats = None
+    if not isinstance(cats, dict):
+        note = f"Couldn't read the categories (HTTP {st})"
+    elif category in cats:
+        path = str((cats.get(category) or {}).get("savePath") or "")
+        note = f"Push category {category}" + (f" → {path}" if path else "")
+    else:
+        near = [c for c in cats if c.lower() == category.lower()]
+        qb["ok"] = False
+        qb["detail"] = f"Push category “{category}” doesn't exist in qBittorrent"
+        note = f"qBittorrent has “{near[0]}”: names are case sensitive" if near else "Create it in qBittorrent, or fix the name in Discover → Settings"
+    qb["hint"] = " · ".join(x for x in (qb.get("hint") or "", note) if x)
 
 
 # Whisparr v3: sends a scene of a StashDB box to Whisparr (it looks the scene up by its stash id). A quality profile and a root folder are

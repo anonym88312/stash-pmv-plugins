@@ -286,6 +286,7 @@ html.kb-glass .kb-plc-btn.is-danger:hover { background: rgba(210, 44, 74, .22); 
 @media (max-width: 860px) {
   .kb-vol, .kb-speed { display: none; }
   .kb-toggle span { display: none; }
+  .kb-player .kb-ctrl-row .kb-vol { display: block; width: 72px; } /* local patch: the volume bar stays in the player */
 }
 /* Phones upright: picture on top, info bar below. The player's picture area is exactly as tall as
    the video (--ar = width/height, set by the player) – no big black bars, more room for the info. */
@@ -309,10 +310,13 @@ html.kb-glass .kb-plc-btn.is-danger:hover { background: rgba(210, 44, 74, .22); 
   .kb-player .kb-ctrl-row .kb-btn.is-icon, .kb-player .kb-ctrl-row .kb-toggle { flex: none; width: 34px; height: 34px; min-width: 0; padding: 0; justify-content: center; }
   .kb-player .kb-ctrl-row .kb-spacer { min-width: 4px; }
   .kb-player .kb-time { margin-left: 4px; font-size: 12.5px; white-space: nowrap; }
-  .kb-player [data-mute] { display: none; }
+  /* local patch (2026-11-15): the sound button and a short volume bar stay on a phone too. The volume keys can't lift a mute
+     (a choice kept from before, or the browser's autoplay rule), and without the button there was no way to */
+  .kb-player .kb-ctrl-row .kb-vol { display: block; flex: 0 1 64px; width: 64px; min-width: 36px; margin: 0 4px 0 0; }
 }
 @media (max-width: 380px) {
   .kb-player .kb-ctrl-row .kb-btn.is-icon, .kb-player .kb-ctrl-row .kb-toggle { width: 30px; }
+  .kb-player .kb-ctrl-row .kb-vol { display: none; } /* local patch: too narrow for the bar; the sound button stays */
 }
 /* Interactive: the Handy's status and the funscript heatmap under the timeline */
 .kb-handy { gap: 6px; color: var(--text-2); }
@@ -361,6 +365,12 @@ html.kb-glass .kb-plc-btn.is-danger:hover { background: rgba(210, 44, 74, .22); 
 .kb-seekflash { position: absolute; left: 50%; top: 50%; z-index: 4; padding: 8px 16px; border-radius: 999px; color: #fff; font: 700 18px/1 var(--f-label); background: rgba(0, 0, 0, .55); opacity: 0; transform: translate(-50%, -50%) scale(.9); pointer-events: none; transition: opacity .25s, transform .25s var(--ease); }
 .kb-seekflash.is-on { opacity: 1; transform: translate(-50%, -50%) scale(1); transition: none; }
 .kb-seekflash:empty { display: none; }
+/* local patch (2026-11-19): touch – a double tap skips; the side that was tapped shows how far */
+.kb-dtap { position: absolute; top: 0; bottom: 0; z-index: 4; display: flex; align-items: center; justify-content: center; width: 40%; opacity: 0; pointer-events: none; background: rgba(255, 255, 255, .1); transition: opacity .3s; }
+.kb-dtap.is-left { left: 0; border-radius: 0 50% 50% 0 / 0 50% 50% 0; }
+.kb-dtap.is-right { right: 0; border-radius: 50% 0 0 50% / 50% 0 0 50%; }
+.kb-dtap.is-on { opacity: 1; transition: none; }
+.kb-dtap span { padding: 8px 14px; border-radius: 999px; color: #fff; font: 700 16px/1 var(--f-label); background: rgba(0, 0, 0, .45); white-space: nowrap; }
 @media (max-width: 460px) { .kb-player .kb-skip-start, .kb-player .kb-ctrl-row [data-mini] { display: none; } }
 /* Phones (upright, or lying with a low screen): a swipe across the picture seeks, so the 10 s buttons go;
    smaller titles; the resume note is a small pill in the corner; the menu (quality, subtitles, speed) opens as

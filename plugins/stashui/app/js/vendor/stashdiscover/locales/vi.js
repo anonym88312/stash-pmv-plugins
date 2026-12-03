@@ -569,4 +569,5 @@ export default {
   "Source: ": "Nguồn: ",
   "scenes": "cảnh",
   "performers": "diễn viên",
+  "Push category (qBittorrent, case sensitive)": "Danh mục khi đẩy (qBittorrent, phân biệt hoa thường)",
 };

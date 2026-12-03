@@ -5356,6 +5356,8 @@
       ["downloaderUrl", tc("下载器地址（qBittorrent 网页 / Motrix RPC）", "Downloader URL (qBittorrent web page / Motrix RPC)"), "text"],
       ["downloaderUsername", tc("qBittorrent 用户名", "qBittorrent user name"), "text"],
       ["downloaderPassword", tc("qBittorrent 密码 / Motrix 密钥", "qBittorrent password / Motrix secret"), "password"],
+      // local patch: the qBittorrent category every push gets (empty = none)
+      ["downloaderCategory", tc("推送分类（qBittorrent，区分大小写）", "Push category (qBittorrent, case sensitive)"), "text"],
       ["whisparrUrl", tc("Whisparr 地址（可选）", "Whisparr URL (optional)"), "text"],
       ["whisparrApiKey", tc("Whisparr API Key", "Whisparr API key"), "password"],
     ];

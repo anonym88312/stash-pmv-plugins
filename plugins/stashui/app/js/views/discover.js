@@ -6,7 +6,7 @@ import { esc, icon, fmtDuration, fmtDate, errorToast, store, debounce } from "..
 import { t } from "../i18n.js";
 import { gql } from "../api.js";
 import { runBackend } from "../interactive.js";
-import { boxBase, localBoxIds, lazyCovers, localPerformers, sceneHasMine, daysAgo, openBoxScene } from "./perfstats.js";
+import { boxBase, localBoxIds, lazyCovers, localPerformers, sceneHasMine, daysAgo, openBoxScene, reopenBoxScene } from "./perfstats.js";
 
 const SORTS = [
   ["DATE", "Newest first"],
@@ -237,4 +237,7 @@ async function renderSearch(main) {
     io.observe($("[data-more]"));
   }
   start();
+  // local patch (2026-11-15): Back from a page that a scene's window opened (search the library, a performer) lands here
+  // with that scene: its window opens again
+  reopenBoxScene();
 }
