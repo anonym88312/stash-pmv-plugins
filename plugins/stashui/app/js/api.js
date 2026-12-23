@@ -487,6 +487,8 @@ export async function destroyItems(kind, ids, deleteFile) {
     gallery: ["galleryDestroy", "GalleryDestroyInput"],
   };
   const [m, t] = map[kind];
+  // (their watch time stays in the total of the Statistics page)
+  if (kind === "scene") await import("./watchtotal.js").then((w) => w.noteScenes(ids)).catch(() => {});
   await gql(`mutation($i: ${t}!) { ${m}(input: $i) }`, { i: { ids, delete_file: !!deleteFile, delete_generated: true } });
   libraryChanged();
 }

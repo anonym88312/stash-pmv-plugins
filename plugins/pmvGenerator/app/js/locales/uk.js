@@ -3158,4 +3158,9 @@ export default {
   "Add a parent tag": "Додати батьківський тег",
   "Add a sub-tag": "Додати підтег",
   "{n} no longer in Stash – taken out of the standings": "{n} більше немає в Stash – прибрано з рейтингу",
+  "Total watch time": "Загальний час перегляду",
+  "since {d}": "з {d}",
+  "{d} a week on average": "у середньому {d} на тиждень",
+  "{n} days around the clock": "{n} діб без перерви",
+  "{t} of it from videos that are deleted by now": "з них {t} — з уже видалених відео",
 };

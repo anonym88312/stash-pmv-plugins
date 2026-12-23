@@ -832,6 +832,7 @@ async function init() {
   import("./autobackup.js").then((m) => m.startAutoBackup()).catch(() => {}); // the settings of this browser are copied to Stash
   setTimeout(() => import("./shareconn.js").then((m) => m.startBadge()).catch(() => {}), 4000);
 setTimeout(() => import("./discoverbadge.js").then((m) => m.startBadge()).catch(() => {}), 6000); // Discover: new releases of the performers you follow (from the Overview) // Sharing: starts the receiver again (if it was used) and shows what is waiting
+  setTimeout(() => import("./watchtotal.js").then((m) => m.syncWatch()).catch(() => {}), 9000); // total watch time: notes what's there and what was deleted elsewhere
 }
 
 init();

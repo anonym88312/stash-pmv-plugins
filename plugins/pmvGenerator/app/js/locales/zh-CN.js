@@ -3182,4 +3182,9 @@ export default {
   "Add a parent tag": "添加上级标签",
   "Add a sub-tag": "添加子标签",
   "{n} no longer in Stash – taken out of the standings": "{n} 个项目已不在 Stash 中，已从排名中移除",
+  "Total watch time": "总观看时长",
+  "since {d}": "自 {d} 起",
+  "{d} a week on average": "平均每周 {d}",
+  "{n} days around the clock": "相当于连续 {n} 天",
+  "{t} of it from videos that are deleted by now": "其中 {t} 来自现已删除的视频",
 };

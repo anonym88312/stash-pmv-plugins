@@ -3084,4 +3084,9 @@ export default {
   "Add a parent tag": "Eltern-Tag hinzufügen",
   "Add a sub-tag": "Unter-Tag hinzufügen",
   "{n} no longer in Stash – taken out of the standings": "{n} nicht mehr in Stash – aus der Rangliste entfernt",
+  "Total watch time": "Gesamte Wiedergabezeit",
+  "since {d}": "seit dem {d}",
+  "{d} a week on average": "im Schnitt {d} pro Woche",
+  "{n} days around the clock": "{n} Tage rund um die Uhr",
+  "{t} of it from videos that are deleted by now": "davon {t} von inzwischen gelöschten Videos",
 };

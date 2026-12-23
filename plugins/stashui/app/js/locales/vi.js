@@ -3118,4 +3118,9 @@ export default {
   "Add a parent tag": "Thêm thẻ cha",
   "Add a sub-tag": "Thêm thẻ con",
   "{n} no longer in Stash – taken out of the standings": "{n} mục không còn trong Stash – đã bỏ khỏi bảng xếp hạng",
+  "Total watch time": "Tổng thời gian xem",
+  "since {d}": "từ {d}",
+  "{d} a week on average": "trung bình {d} mỗi tuần",
+  "{n} days around the clock": "{n} ngày liên tục",
+  "{t} of it from videos that are deleted by now": "trong đó {t} từ video đã xóa",
 };

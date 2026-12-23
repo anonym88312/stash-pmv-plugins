@@ -239,6 +239,7 @@ export async function render(main) {
     const r = await confirmDelete(what);
     if (!r.ok) return false;
     try {
+      await import("../watchtotal.js").then((w) => w.noteScenes(ids)).catch(() => {}); // the total watch time keeps theirs
       for (const id of ids) await gql(`mutation($i: SceneDestroyInput!) { sceneDestroy(input: $i) }`, { i: { id, delete_file: r.checked, delete_generated: true } });
       toast(r.checked ? t("Deleted, files included") : t("Removed from Stash"), "ok");
       return true;

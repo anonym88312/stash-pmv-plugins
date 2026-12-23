@@ -8,6 +8,7 @@ import { loadStandings } from "../standings.js";
 import { t, locale } from "../i18n.js";
 import { gql, stats, lookTokens } from "../api.js";
 import { isLarge } from "../scale.js";
+import { syncWatch } from "../watchtotal.js";
 
 const PERIODS = [
   [7, "7 days"],
@@ -102,7 +103,7 @@ export async function render(main) {
     body.innerHTML = `<div class="kb-empty"><b>${t("Couldn't load the statistics")}</b><p>${esc(e.message)}</p></div>`;
     return;
   }
-  const st = totals;
+  let st = totals;
   const scenes = d.findScenes.scenes;
   if (big && scenes.length >= 4000) setTimeout(() => body.insertAdjacentHTML("afterbegin", `<p class="kb-hint">${t("Big library: the figures come from the 4000 most played scenes.")}</p>`), 0);
 
@@ -132,6 +133,9 @@ export async function render(main) {
     return;
   }
   const firstEver = Math.min(...plays.map((e) => e.at), ...os.map((e) => e.at));
+  // The total: what Stash has, plus what scenes had that are deleted by now. It's used everywhere on this page.
+  const all = await syncWatch(plays.length ? Math.min(...plays.map((e) => e.at)) : 0).catch(() => null);
+  if (all) st = { ...st, total_play_duration: all.total };
 
   // A range [from, to) and the same length before it. Nothing before the history starts: the range
   // begins there at the earliest, and it's only compared when the period before is fully recorded.
@@ -179,6 +183,7 @@ export async function render(main) {
 
   // ---------- Page ----------
   body.innerHTML = `
+    <section class="kb-card kb-st-total" data-total hidden></section>
     <section class="kb-card kb-st-week" data-week></section>
     <section class="kb-card kb-st-card kb-st-badges" data-badges></section>
     <div class="kb-st-bar">
@@ -205,6 +210,25 @@ export async function render(main) {
     <section class="kb-card kb-st-card" data-looks></section>
     <section class="kb-card kb-st-card" data-lib></section>
     <p class="kb-hint">${t("Stash keeps only when a play happened, not how long it lasted – a play's length is estimated from the scene's total watch time. Plays under a minute count as quick looks.")}</p>`;
+
+  // ---------- The counter: every hour ever watched (independent of the chosen period) ----------
+  function paintTotal() {
+    const sec = st.total_play_duration || 0;
+    if (!sec) return;
+    const el = body.querySelector("[data-total]");
+    const num = (v) => v.toLocaleString(locale(), { maximumFractionDigits: v < 100 ? 1 : 0 });
+    const since = (all && all.since) || firstEver;
+    const weeks = Math.max(1, (Date.now() - since) / (7 * DAY));
+    const facts = [
+      t("since {d}", { d: dateFmt(since, { day: "numeric", month: "long", year: "numeric" }) }),
+      t("{d} a week on average", { d: fmtDur(sec / weeks) }),
+      sec >= 86400 ? t("{n} days around the clock", { n: num(sec / 86400) }) : "",
+    ].filter(Boolean);
+    el.hidden = false;
+    el.innerHTML = `
+      <div><small>${t("Total watch time")}</small><b>${esc(t("{n} h", { n: num(sec / 3600) }))}</b></div>
+      <p>${facts.map(esc).join(" · ")}${all && all.gone >= 60 ? `<span>${esc(t("{t} of it from videos that are deleted by now", { t: fmtDur(all.gone) }))}</span>` : ""}</p>`;
+  }
 
   // ---------- The big panel on top: follows the chosen period (the last 7 days, 30 days … all time) ----------
   const WEEK_TITLES = { 7: "Your week", 30: "Your month", 90: "Your last 3 months", 365: "Your year", 0: "Your whole history" };
@@ -623,6 +647,7 @@ export async function render(main) {
     paintLooks();
     paintLib(r);
   }
+  paintTotal();
   paintAll();
 
   body.querySelector("[data-period]").addEventListener("click", (e) => {

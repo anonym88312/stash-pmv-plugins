@@ -7,6 +7,13 @@
 
 export const CHANGES = [
   {
+    v: "3.153.0",
+    date: "2026-12-24",
+    items: [
+      ["ui", "Statistics: a counter for your total watch time on top, with since when and the average per week. It counts everything Stash has recorded so far, and from now on keeps the hours of videos you delete.", "统计：顶部新增总观看时长计数器，并显示起始日期和每周平均值。它包含 Stash 至今记录的全部时长，从现在起删除视频也会保留其时长。", "stats::[data-total]"],
+    ],
+  },
+  {
     v: "3.152.0",
     date: "2026-12-23",
     items: [
