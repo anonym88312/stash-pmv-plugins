@@ -3126,9 +3126,9 @@ export default {
   "Add a parent tag": "親タグを追加",
   "Add a sub-tag": "サブタグを追加",
   "{n} no longer in Stash – taken out of the standings": "{n} 件は Stash にもうないため、順位から外しました",
-  "Total watch time": "総再生時間",
+  "Time in Stash UI": "Stash UI の利用時間",
+  "Today: {d}": "今日：{d}",
+  "Last {n} days: {d}": "直近 {n} 日：{d}",
   "since {d}": "{d} から",
-  "{d} a week on average": "週平均 {d}",
-  "{n} days around the clock": "丸 {n} 日分",
-  "{t} of it from videos that are deleted by now": "うち {t} は削除済みの動画",
+  "Before {d}: {t}, estimated from the play history": "{d} より前：{t}（再生履歴からの推定）",
 };

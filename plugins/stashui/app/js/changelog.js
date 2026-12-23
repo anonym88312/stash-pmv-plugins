@@ -7,10 +7,10 @@
 
 export const CHANGES = [
   {
-    v: "3.153.0",
+    v: "3.154.0",
     date: "2026-12-24",
     items: [
-      ["ui", "Statistics: a counter for your total watch time on top, with since when and the average per week. It counts everything Stash has recorded so far, and from now on keeps the hours of videos you delete.", "统计：顶部新增总观看时长计数器，并显示起始日期和每周平均值。它包含 Stash 至今记录的全部时长，从现在起删除视频也会保留其时长。", "stats::[data-total]"],
+      ["ui", "Statistics: “Time in Stash UI” on top – how long you have actively used Stash UI, today, in the chosen period and in total. It counts while the page is visible and you do something or a video plays. The time before is estimated once from the play history. It replaces the watch-time counter of 3.153.0.", "统计：顶部新增“在 Stash UI 中的时间”——你实际使用 Stash UI 的时长：今天、所选时段和总计。页面可见且你在操作或视频在播放时才计时。此前的时间会根据播放记录估算一次。它取代了 3.153.0 的观看时长计数器。", "stats::[data-usage]"],
     ],
   },
   {

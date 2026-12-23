@@ -3123,9 +3123,9 @@ export default {
   "Add a parent tag": "Dodaj tag nadrzędny",
   "Add a sub-tag": "Dodaj podtag",
   "{n} no longer in Stash – taken out of the standings": "{n} nie ma już w Stash – usunięto z rankingu",
-  "Total watch time": "Łączny czas oglądania",
+  "Time in Stash UI": "Czas w Stash UI",
+  "Today: {d}": "Dzisiaj: {d}",
+  "Last {n} days: {d}": "Ostatnie {n} dni: {d}",
   "since {d}": "od {d}",
-  "{d} a week on average": "średnio {d} tygodniowo",
-  "{n} days around the clock": "{n} dni bez przerwy",
-  "{t} of it from videos that are deleted by now": "w tym {t} z usuniętych już filmów",
+  "Before {d}: {t}, estimated from the play history": "Przed {d}: {t}, oszacowane z historii odtwarzania",
 };

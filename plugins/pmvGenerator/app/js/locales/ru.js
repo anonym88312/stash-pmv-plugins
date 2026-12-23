@@ -3160,9 +3160,9 @@ export default {
   "Add a parent tag": "Добавить родительский тег",
   "Add a sub-tag": "Добавить вложенный тег",
   "{n} no longer in Stash – taken out of the standings": "{n} больше нет в Stash – убраны из рейтинга",
-  "Total watch time": "Общее время просмотра",
+  "Time in Stash UI": "Время в Stash UI",
+  "Today: {d}": "Сегодня: {d}",
+  "Last {n} days: {d}": "За {n} дней: {d}",
   "since {d}": "с {d}",
-  "{d} a week on average": "в среднем {d} в неделю",
-  "{n} days around the clock": "{n} суток без перерыва",
-  "{t} of it from videos that are deleted by now": "из них {t} — из уже удалённых видео",
+  "Before {d}: {t}, estimated from the play history": "До {d}: {t} — оценка по истории воспроизведения",
 };
