@@ -7,6 +7,21 @@
 
 export const CHANGES = [
   {
+    v: "3.152.0",
+    date: "2026-12-23",
+    items: [
+      ["ui", "Fixed on Windows: “Show file” said a file isn't inside a library folder when its path had Chinese, Japanese or accented characters. The same mistake could spoil such names everywhere the plugins hand one to their Python part (clip and GIF names, the folder for new clips, downloads …) – fixed in Stash UI, PMV Generator, Media Storm and RedTok. Use “Reload plugins” in Stash after updating. Thanks to sc266ca and JAVegeta420 for finding out what it depends on.", "修复（Windows）：路径含有中文、日文或带重音字符时，“显示文件”会提示文件不在资料库文件夹中。同样的问题也可能影响插件传给 Python 部分的所有名称（片段和 GIF 名称、新片段的文件夹、下载等）——Stash UI、PMV Generator、Media Storm 和 RedTok 均已修复。更新后请在 Stash 中点击“重新加载插件”。感谢 sc266ca 和 JAVegeta420 找出原因。"],
+      ["ui", "Versus: the ranking no longer stays on “Loading …” when something you compared was deleted or merged in Stash. What's gone is taken out of the standings, everything else keeps its points. Lists filtered by tier no longer fail for the same reason. Thanks to Yodamt for the exact report.", "Versus：比较过的内容在 Stash 中被删除或合并后，排名不再卡在“加载中”。已不存在的项目会从排名中移除，其余项目的分数保持不变。按等级筛选的列表也不会再因此出错。感谢 Yodamt 的详细报告。", "versus/ranking::[data-rank]"],
+      ["ui", "Studio logos on thumbnails and cards are always as high as you set them – small ones stayed small before, and SVG logos without a size of their own could be invisible.", "缩略图和卡片上的工作室标志现在始终按你设置的高度显示——以前小图会保持很小，没有自带尺寸的 SVG 标志可能看不见。"],
+      ["ui", "Discover → Overview: ignore a whole studio. Open one of its scenes → “Ignore studio”; Settings → Manage ignored has a Studios tab to bring it back.", "发现 → 概览：可以忽略整个片商。打开其中一个场景 → “忽略片商”；在“设置 → 已忽略管理”的“片商”标签页中可以恢复。", "discover::.ssd-dp-toolbar"],
+      ["ui", "Lists: the studio filter can leave studios out – right-click a chosen studio, like with tags. Playlists keep it.", "列表：工作室筛选可以排除工作室——像标签一样，右键点击已选的工作室。播放列表也会保存该设置。", "scenes::[data-filter]"],
+      ["ui", "Detailed rating filter: “not rated” for every point – finds performers and scenes that still miss a rating there.", "详细评分筛选：每一项都可以选择“未评分”——找出该项还没有评分的演员和场景。", "performers::[data-critopen]"],
+      ["ui", "Tags: “Include sub-tags” on a tag's page also shows what only has one of the tags below it. Editing a tag now has its picture, parent tags and sub-tags.", "标签：标签页面上的“包含子标签”会同时显示只带有下级标签的内容。编辑标签时现在可以设置图片、上级标签和子标签。", "tags::.kb-tagcard, .kb-tagrow"],
+      ["ui", "Picking a tag (markers, editing, filters …): the tag under the mouse shows its picture and description next to the list.", "选择标签时（标记、编辑、筛选等）：鼠标指向的标签会在列表旁显示其图片和描述。"],
+      ["pmv", "“Either is enough” (tags or performers): the number of matching clips is right again, and the clips come from both lists.", "“满足其一即可”（标签或演员）：匹配片段的数量恢复正确，片段也会来自两个列表。"],
+    ],
+  },
+  {
     v: "3.151.2",
     date: "2026-12-03",
     items: [

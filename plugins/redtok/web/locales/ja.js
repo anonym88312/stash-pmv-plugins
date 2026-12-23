@@ -404,4 +404,6 @@ export default {
   "Follow them": "フォローする",
   "{n} creator followed": "{n} 人のクリエイターをフォローしました",
   "{n} creators followed": "{n} 人のクリエイターをフォローしました",
+  "Only tags you already have": "既存のタグのみ",
+  "For the switch above: RedGifs tags that your Stash doesn't know (by name or alias) are left out instead of being created.": "上のスイッチ用：Stash にない RedGifs のタグ（名前・別名で照合）は作成せずに省きます。",
 };

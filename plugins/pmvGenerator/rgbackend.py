@@ -212,7 +212,7 @@ def download(args):
 # --------------------------------------------------------------------------- main
 
 def main():
-    data = json.loads(sys.stdin.read() or "{}")
+    data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")  # (always UTF-8 – Windows would read it in its own code page and break names like "学习" or "Müller")
     args = data.get("args") or {}
     mode = str(args.get("mode") or "")
 

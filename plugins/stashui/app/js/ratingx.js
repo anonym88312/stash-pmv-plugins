@@ -1,9 +1,9 @@
 // The detailed rating (advrating.js) in lists: filter by criteria ("Chemistry ≥ 4"), sort by one, and the
 // small bars on cards. The scores are tags ("<Name> ★: n"); to filter, Stash is asked for the ids that carry
 // the tags of one criterion and the lists are restricted to them (Stash's "ids" argument) – the same way
-// the tier filter works (tiers.js). A filter is kept in the URL as crit=Name:min,Name:min; a sort as crit:Name.
+// the tier filter works (tiers.js). A filter is kept in the URL as crit=Name:min,Name:min (min -1 = not rated in that point); a sort as crit:Name.
 
-import { gql } from "./api.js";
+import { gql, findIds } from "./api.js";
 import { loadConfig, scoresOf, tagIndex } from "./advrating.js";
 import { idsOfTiers } from "./tiers.js";
 import { esc, openDrawer } from "./ui.js";
@@ -31,9 +31,9 @@ export const parseCrit = (s) =>
     .split(",")
     .filter(Boolean)
     .map((x) => ({ name: x.slice(0, x.lastIndexOf(":")), min: Number(x.slice(x.lastIndexOf(":") + 1)) }))
-    .filter((c) => c.name && c.min >= 0 && c.min <= 5);
+    .filter((c) => c.name && c.min >= -1 && c.min <= 5);
 export const critStr = (list) => list.map((c) => `${c.name}:${c.min}`).join(",");
-export const critText = (list) => list.map((c) => `${t(c.name)} ≥ ${c.min}`).join(", ");
+export const critText = (list) => list.map((c) => (c.min < 0 ? t("{name}: not rated", { name: t(c.name) }) : `${t(c.name)} ≥ ${c.min}`)).join(", ");
 
 // ---------- Scores of one criterion: Map(id → 0–5) ----------
 const maps = {}; // "kind|name" → { at, map }
@@ -64,10 +64,17 @@ export const forgetScores = () => Object.keys(maps).forEach((k) => delete maps[k
 // ---------- The ids a list is restricted to (tiers and criteria together) – null: no restriction ----------
 export async function restrictIds(kind, st) {
   const sets = [];
+  let all = null;
   const tiers = idsOfTiers(kind, st.tier);
   if (tiers) sets.push(new Set(tiers));
   for (const c of parseCrit(st.crit)) {
     const map = await scoreMap(kind, c.name);
+    if (c.min < 0) {
+      // not rated in this point: everyone but those with a score
+      all = all || (await findIds(kind, { per_page: -1 }, {})).items.map((x) => x.id);
+      sets.push(new Set(all.filter((id) => !map.has(id))));
+      continue;
+    }
     sets.push(new Set([...map].filter(([, v]) => v >= c.min).map(([id]) => id)));
   }
   if (String(st.sort || "").startsWith("crit:")) {
@@ -110,11 +117,11 @@ export async function openCritFilter(kind, value, onChange) {
   const names = info.names.filter((n) => info.have.has(n) || cur.some((c) => c.name === n));
   const paint = () => {
     body.innerHTML = names.length
-      ? `<p class="kb-hint">${t("Only items rated at least this high in each point you choose.")}</p>` +
+      ? `<p class="kb-hint">${t("Only items rated at least this high in each point you choose.")} ${t("“Not rated” finds what has no rating in that point yet.")}</p>` +
         names
           .map((n) => {
             const m = (cur.find((c) => c.name === n) || {}).min;
-            return `<div class="kb-adv-row"><b>${esc(t(n))}</b><span class="kb-seg kb-critseg" data-n="${esc(n)}"><button type="button" data-min="" class="${m == null ? "is-on" : ""}">${t("any")}</button>${[1, 2, 3, 4, 5].map((i) => `<button type="button" data-min="${i}" class="${m === i ? "is-on" : ""}">≥ ${i}</button>`).join("")}</span></div>`;
+            return `<div class="kb-adv-row"><b>${esc(t(n))}</b><span class="kb-seg kb-critseg" data-n="${esc(n)}"><button type="button" data-min="" class="${m == null ? "is-on" : ""}">${t("any")}</button><button type="button" data-min="-1" class="${m === -1 ? "is-on" : ""}">${t("not rated")}</button>${[1, 2, 3, 4, 5].map((i) => `<button type="button" data-min="${i}" class="${m === i ? "is-on" : ""}">≥ ${i}</button>`).join("")}</span></div>`;
           })
           .join("")
       : `<p class="kb-hint">${t("Nothing rated in detail yet – use “★+ Detailed” on a scene or performer first.")}</p>`;

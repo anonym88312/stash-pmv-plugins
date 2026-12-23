@@ -739,4 +739,10 @@ export default {
   "ThePornDB has no popularity ranking — this tab lists the newest releases site-wide": "ThePornDB には人気ランキングがないため、このタブはサイト全体の新着順です",
   "Gender filter": "性別の絞り込み",
   "Read marks": "既読の記録",
+  "Ignore studio": "スタジオを無視",
+  "Ignore everything from this studio (restore from the ignore records)": "このスタジオのシーンをすべて無視します（無視リストから復元できます）",
+  "Studios · {0}": "スタジオ · {0}",
+  "No ignored studios yet": "無視したスタジオはまだありません",
+  "{0} studio(s) will be restored. This cannot be undone.": "{0} 件のスタジオを復元します。この操作は元に戻せません。",
+  "Ignored: {0} scenes · {1} performers · {2} studios": "無視: {0} 件のシーン · {1} 人の出演者 · {2} 件のスタジオ",
 };

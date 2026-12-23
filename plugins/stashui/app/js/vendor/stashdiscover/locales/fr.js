@@ -730,4 +730,10 @@ export default {
   "Gender filter": "Filtre de genre",
   "Read marks": "Marques de lecture",
   "Studios": "Studios",
+  "Ignore studio": "Ignorer le studio",
+  "Ignore everything from this studio (restore from the ignore records)": "Ignorer tout ce qui vient de ce studio (restaurable depuis la liste des ignorés)",
+  "Studios · {0}": "Studios · {0}",
+  "No ignored studios yet": "Aucun studio ignoré pour l'instant",
+  "{0} studio(s) will be restored. This cannot be undone.": "{0} studio(s) seront restaurés. Action irréversible.",
+  "Ignored: {0} scenes · {1} performers · {2} studios": "Ignorés : {0} scènes · {1} interprètes · {2} studios",
 };

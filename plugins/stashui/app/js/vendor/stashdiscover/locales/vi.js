@@ -739,4 +739,10 @@ export default {
   "ThePornDB has no popularity ranking — this tab lists the newest releases site-wide": "ThePornDB không có bảng phổ biến — tab này liệt kê cảnh mới nhất toàn trang",
   "Gender filter": "Lọc giới tính",
   "Read marks": "Đánh dấu đã đọc",
+  "Ignore studio": "Bỏ qua studio",
+  "Ignore everything from this studio (restore from the ignore records)": "Bỏ qua mọi thứ từ studio này (khôi phục trong danh sách bỏ qua)",
+  "Studios · {0}": "Studio · {0}",
+  "No ignored studios yet": "Chưa có studio nào bị bỏ qua",
+  "{0} studio(s) will be restored. This cannot be undone.": "Sẽ khôi phục {0} studio. Không thể hoàn tác.",
+  "Ignored: {0} scenes · {1} performers · {2} studios": "Đã bỏ qua: {0} cảnh · {1} diễn viên · {2} studio",
 };

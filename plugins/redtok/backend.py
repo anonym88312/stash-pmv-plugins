@@ -331,7 +331,7 @@ def dl_add(conn, args):
             st["jobs"].append({
                 "id": jid, "user": str(it.get("user") or "")[:100], "url": url, "thumb": str(it.get("thumb") or "")[:300], "state": "queued", "note": "", "size": 0, "at": int(time.time()),
                 "date": int(it.get("date") or 0), "desc": str(it.get("desc") or "")[:300], "tags": [str(x)[:60] for x in (it.get("tags") or [])[:10]],
-                "scan": bool(opts.get("scan")), "m": {k: bool(opts.get(k)) for k in ("meta", "metaTags", "metaPerf")},
+                "scan": bool(opts.get("scan")), "m": {k: bool(opts.get(k)) for k in ("meta", "metaTags", "tagsOwn", "metaPerf")},
             })
             added += 1
         st["base"] = base
@@ -433,12 +433,14 @@ class MetaFiller:
         self.studios[name] = sid
         return sid
 
-    def tag(self, name):
+    def tag(self, name, make=True):
         key = name.lower()
-        if key in self.tags:
+        if self.tags.get(key):
             return self.tags[key]
         d = stash_gql(self.conn, "query($q: String!) { findTags(filter: { q: $q, per_page: 20 }) { tags { id name aliases } } }", {"q": name})
         hit = next((x for x in d["findTags"]["tags"] if x["name"].lower() == key or any(a.lower() == key for a in (x.get("aliases") or []))), None)
+        if not hit and not make:
+            return None  # (only tags Stash has already)
         tid = hit["id"] if hit else stash_gql(self.conn, "mutation($i: TagCreateInput!) { tagCreate(input: $i) { id } }", {"i": {"name": name}})["tagCreate"]["id"]
         self.tags[key] = tid
         return tid
@@ -498,7 +500,9 @@ class MetaFiller:
             ids = {x["id"] for x in sc.get("tags") or []}
             for name in job["tags"][:10]:
                 try:
-                    ids.add(self.tag(str(name)))
+                    tid = self.tag(str(name), not m.get("tagsOwn"))
+                    if tid:
+                        ids.add(tid)
                 except Exception:  # noqa: BLE001 – skip this tag
                     pass
             inp["tag_ids"] = sorted(ids)
@@ -524,7 +528,7 @@ class MetaFiller:
 def dl_worker():
     from concurrent.futures import ThreadPoolExecutor
     try:
-        conn = json.loads(sys.stdin.read() or "{}")
+        conn = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
     except ValueError:
         conn = {}
     me = os.getpid()
@@ -775,7 +779,7 @@ def bk_save(conn, data):
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--dljob":
         return dl_worker()
-    data = json.loads(sys.stdin.read() or "{}")
+    data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
     args = data.get("args") or {}
     conn = data.get("server_connection") or {}
     mode = str(args.get("mode") or "")

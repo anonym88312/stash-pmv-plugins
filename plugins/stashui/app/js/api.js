@@ -115,11 +115,11 @@ const KIND = {
 // ids: only these (e.g. the scenes of some tiers) – null: no restriction
 export async function findItems(kind, find, filter, ids, opts) {
   const k = KIND[kind];
-  const d = await gql(
+  const d = await askIds(kind, ids, (only) => gql(
     `query($f: FindFilterType, $x: ${k.filterType}, $ids: [ID!]) { r: ${k.query}(filter: $f, ${k.filterArg}: $x, ids: $ids) { count ${k.list} { ${k.frag} } } }`,
-    { f: find, x: filter || {}, ids: ids || null },
+    { f: find, x: filter || {}, ids: only || null },
     { signal: (opts && opts.signal) || routeSignal() }
-  );
+  ));
   return { count: d.r.count, items: d.r[k.list] };
 }
 
@@ -127,8 +127,34 @@ export async function findItems(kind, find, filter, ids, opts) {
 const IDKIND = { scene: ["findScenes", "scene_filter", "SceneFilterType", "scenes"], image: ["findImages", "image_filter", "ImageFilterType", "images"], performer: ["findPerformers", "performer_filter", "PerformerFilterType", "performers"] };
 export async function findIds(kind, find, filter, ids) {
   const [fn, arg, type, list] = IDKIND[kind];
-  const d = await gql(`query($f: FindFilterType, $x: ${type}, $ids: [ID!]) { r: ${fn}(filter: $f, ${arg}: $x, ids: $ids) { count ${list} { id rating100 } } }`, { f: find, x: filter || {}, ids: ids || null }, { signal: routeSignal(), heavy: find && find.per_page === -1 });
+  const d = await askIds(kind, ids, (only) => gql(`query($f: FindFilterType, $x: ${type}, $ids: [ID!]) { r: ${fn}(filter: $f, ${arg}: $x, ids: $ids) { count ${list} { id rating100 } } }`, { f: find, x: filter || {}, ids: only || null }, { signal: routeSignal(), heavy: find && find.per_page === -1 }));
   return { count: d.r.count, items: d.r[list] };
+}
+
+// Asked for a list of ids, Stash answers with an error as soon as one of them no longer exists ("scene with id 17 not found").
+// askIds asks again with the ones that are still there. existingIds: every id of a kind.
+// ["-1"] is how the lists say "nothing matches"
+const NOT_THERE = /\bnot found\b/i;
+export const isGone = (e) => NOT_THERE.test(String((e && e.message) || ""));
+const ALLIDS = { scene: ["findScenes", "scenes"], image: ["findImages", "images"], gallery: ["findGalleries", "galleries"], performer: ["findPerformers", "performers"], marker: ["findSceneMarkers", "scene_markers"] };
+export async function existingIds(kind) {
+  const [fn, list] = ALLIDS[kind];
+  // raw: also what lies in hidden folders – hidden isn't gone
+  const d = await gql(`query { r: ${fn}(filter: { per_page: -1 }) { ${list} { id } } }`, undefined, { heavy: true, raw: true });
+  return new Set(d.r[list].map((x) => String(x.id)));
+}
+async function askIds(kind, ids, ask) {
+  const none = () => ({ r: { count: 0, [ALLIDS[kind][1]]: [] } });
+  if (ids && ids.length === 1 && String(ids[0]) === "-1" && ALLIDS[kind]) return none();
+  try {
+    return await ask(ids);
+  } catch (e) {
+    if (!ids || !ids.length || !ALLIDS[kind] || !isGone(e)) throw e;
+    const there = await existingIds(kind);
+    const left = ids.filter((id) => there.has(String(id)));
+    if (left.length === ids.length) throw e; // (all of them exist – something else is wrong)
+    return left.length ? ask(left) : none();
+  }
 }
 
 export async function countItems(kind, filter) {

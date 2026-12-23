@@ -398,4 +398,6 @@ export default {
   "Follow them": "Les suivre",
   "{n} creator followed": "{n} créateur suivi",
   "{n} creators followed": "{n} créateurs suivis",
+  "Only tags you already have": "Seulement les tags que vous avez déjà",
+  "For the switch above: RedGifs tags that your Stash doesn't know (by name or alias) are left out instead of being created.": "Pour l'option ci-dessus : les tags RedGifs inconnus de votre Stash (nom ou alias) sont ignorés au lieu d'être créés.",
 };

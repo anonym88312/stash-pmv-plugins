@@ -11,7 +11,7 @@ export { algo };
 // ---------- settings ----------
 export const settings = Object.assign({
   algo: true, learn: true, explore: "mid", // (the For You algorithm: on, learns from what you watch, some surprises)
-  base: "", bg: true, scan: true, meta: true, metaTags: false, metaPerf: false, quality: "hd", playq: "auto", fit: "auto", sound: true, volume: 1, autonext: false,
+  base: "", bg: true, scan: true, meta: true, metaTags: false, tagsOwn: false, metaPerf: false, quality: "hd", playq: "auto", fit: "auto", sound: true, volume: 1, autonext: false,
   skipSeen: true, skipSeenMore: false, syncDev: false, followTags: false, speed: 1, lang: "auto", glow: true, wide: true, space: "pause", frame: "auto", side: true,
 }, store.get("settings", {}));
 delete settings.subs; delete settings.sync; // (Reddit and the RedGifs login of the older local version)

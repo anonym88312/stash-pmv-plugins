@@ -71,7 +71,7 @@ setTimeout(() => pollBg(true).catch(() => {}), 1500); // (what the worker did wh
 async function handOver(fresh, base) {
   if (!bgOn() || !fresh.length) return false;
   try {
-    await call({ mode: "dl_add", base, items: fresh.map((j) => packOf(j.g)), opts: { scan: settings.scan, meta: settings.meta, metaTags: settings.metaTags, metaPerf: settings.metaPerf } });
+    await call({ mode: "dl_add", base, items: fresh.map((j) => packOf(j.g)), opts: { scan: settings.scan, meta: settings.meta, metaTags: settings.metaTags, tagsOwn: settings.tagsOwn, metaPerf: settings.metaPerf } });
   } catch (e) {
     if (noMode(e)) { bgOk = false; return false; }
     fresh.forEach((j) => { j.state = "bad"; j.note = String(e.message || e).slice(0, 120); emit("job", { id: j.g.id }); });
@@ -228,6 +228,7 @@ async function tagFor(name) {
   if (tagIds.has(key)) return tagIds.get(key);
   const d = await gql("query($q: String!) { findTags(filter: { q: $q, per_page: 20 }) { tags { id name aliases } } }", { q: name });
   const hit = d.findTags.tags.find((x) => x.name.toLowerCase() === key || (x.aliases || []).some((a) => a.toLowerCase() === key));
+  if (!hit && settings.tagsOwn) return null; // (only tags Stash has already)
   const id = hit ? hit.id : (await gql("mutation($i: TagCreateInput!) { tagCreate(input: $i) { id } }", { i: { name } })).tagCreate.id;
   tagIds.set(key, id);
   return id;
@@ -271,7 +272,7 @@ async function fillMeta(list) {
       const have = it.sc || { tags: [], performers: [] };
       if (settings.metaTags && g.tags && g.tags.length) {
         const ids = new Set((have.tags || []).map((x) => x.id));
-        for (const name of g.tags.slice(0, 10)) { try { ids.add(await tagFor(String(name))); } catch (e) { /* skip this tag */ } }
+        for (const name of g.tags.slice(0, 10)) { try { const id = await tagFor(String(name)); if (id) ids.add(id); } catch (e) { /* skip this tag */ } }
         input.tag_ids = [...ids];
       }
       if (settings.metaPerf && g.user) {

@@ -3192,7 +3192,7 @@ def main():
         return gif_job(sys.argv[2])
     if len(sys.argv) > 2 and sys.argv[1] == "--vedit":
         return vedit_job(sys.argv[2])
-    data = json.loads(sys.stdin.read() or "{}")
+    data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")  # (always UTF-8 – Windows would read it in its own code page and break names like "学习" or "Müller")
     args = data.get("args") or {}
     mode = str(args.get("mode") or "")
     try:

@@ -739,4 +739,10 @@ export default {
   "ThePornDB has no popularity ranking — this tab lists the newest releases site-wide": "У ThePornDB нет рейтинга популярности — здесь новейшие сцены всего сайта",
   "Gender filter": "Фильтр по полу",
   "Read marks": "Отметки о прочтении",
+  "Ignore studio": "Игнорировать студию",
+  "Ignore everything from this studio (restore from the ignore records)": "Игнорировать всё от этой студии (восстановить можно в списке игнорируемых)",
+  "Studios · {0}": "Студии · {0}",
+  "No ignored studios yet": "Игнорируемых студий пока нет",
+  "{0} studio(s) will be restored. This cannot be undone.": "Будет восстановлено студий: {0}. Это нельзя отменить.",
+  "Ignored: {0} scenes · {1} performers · {2} studios": "Игнорируется: сцен {0} · исполнителей {1} · студий {2}",
 };

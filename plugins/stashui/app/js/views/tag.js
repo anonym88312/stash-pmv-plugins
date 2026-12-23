@@ -1,19 +1,20 @@
 // A tag: details, parent/child tags, all items with this tag.
 
-import { esc, icon, errorToast, toast, openDrawer, confirmDialog, plural, editKey } from "../ui.js";
+import { esc, icon, plural, editKey, store } from "../ui.js";
 import { t } from "../i18n.js";
 import { getTag, gql } from "../api.js";
 import { mediaBrowser } from "./media.js";
 import { go } from "../main.js";
-import { tagsCache } from "./tagpicker.js";
+import { openTagEditor } from "./tagedit.js";
 import { performerCard, toggleCardFav } from "./performers.js";
 
 // Performers for a tag: those tagged with it, and those in scenes that have it (older Stash versions
 // can't ask the second – then only the first). A row of cards; "All" opens the performers page filtered.
-async function tagPerformers(box, tag) {
+async function tagPerformers(box, tag, deep) {
+  const ofTag = { value: [tag.id], modifier: "INCLUDES", depth: deep ? -1 : 0 };
   const F = "count performers { id name disambiguation gender favorite rating100 scene_count image_count o_counter image_path birthdate country }";
   const ask = (p) => gql(`query($p: PerformerFilterType, $f: FindFilterType) { findPerformers(performer_filter: $p, filter: $f) { ${F} } }`, { p, f: { per_page: 20, sort: "scenes_count", direction: "DESC" } }).then((d) => d.findPerformers).catch(() => null);
-  const [tagged, inScenes] = await Promise.all([ask({ tags: { value: [tag.id], modifier: "INCLUDES" } }), ask({ scenes_filter: { tags: { value: [tag.id], modifier: "INCLUDES" } } })]);
+  const [tagged, inScenes] = await Promise.all([ask({ tags: ofTag }), ask({ scenes_filter: { tags: ofTag } })]);
   const sets = [
     ["tag", t("With this tag"), tagged],
     ["scenetag", t("In these scenes"), inScenes],
@@ -60,6 +61,9 @@ export async function render(main, params, query) {
   // All three always there (with their numbers) – you can look at images even when there are none yet;
   // it opens on the first kind that has something
   const kinds = ["scene", "image", "gallery"];
+  // "Include sub-tags": what has one of the tags below counts, too (as chosen last; a tag with nothing of its own shows them anyway)
+  const own = kinds.some((k) => tag[k + "_count"]);
+  const deep = tag.children.length > 0 && (store.get("tagDeep", false) || !own);
   const initialKind = kinds.find((k) => tag[k + "_count"]) || "scene";
   main.innerHTML = `
     <header class="kb-head">
@@ -72,53 +76,27 @@ export async function render(main, params, query) {
         ${tag.children.length ? `<div class="kb-chips kb-head-chips">${tag.children.map((c) => `<a class="kb-chip" href="#/tag/${c.id}">${esc(c.name)}</a>`).join("")}</div>` : ""}
       </div>
       <div class="kb-head-tools">
+        ${tag.children.length ? `<label class="kb-check kb-deeptag" title="${esc(t("Also show what only has one of the tags below this one"))}"><input type="checkbox" data-deep${deep ? " checked" : ""}> ${t("Include sub-tags")}</label>` : ""}
         <button class="kb-btn" data-edit>${icon("edit")}${t("Edit")}</button>
       </div>
     </header>
     <section class="kb-tagperfs" data-tperfs hidden></section>
     <section data-browser></section>`;
-  tagPerformers(main.querySelector("[data-tperfs]"), tag);
+  tagPerformers(main.querySelector("[data-tperfs]"), tag, deep);
   const xhead = mountSlots("tag.header", main.querySelector("[data-xhead]"), { page: "tag", id: tag.id, item: tag }, { reload: () => go(location.hash.replace(/^#\/?/, ""), true) });
-  const b = mediaBrowser(main.querySelector("[data-browser]"), { kinds, initialKind, query, page: "tag", params: { id: tag.id }, base: () => ({ tagId: tag.id }) });
+  const b = mediaBrowser(main.querySelector("[data-browser]"), { kinds, initialKind, query, page: "tag", params: { id: tag.id }, base: () => ({ tagId: tag.id, deep }) });
 
-  main.querySelector("[data-edit]").onclick = () => {
-    const d = openDrawer({
-      title: t("Edit tag"),
-      body: `
-        <label class="kb-form-row"><span>${t("Name")}</span><input class="kb-field" data-e="name" value="${esc(tag.name)}"></label>
-        <label class="kb-form-row"><span>${t("Aliases (comma separated)")}</span><input class="kb-field" data-e="aliases" value="${esc(tag.aliases.join(", "))}"></label>
-        <label class="kb-form-row"><span>${t("Description")}</span><textarea class="kb-field" data-e="description">${esc(tag.description || "")}</textarea></label>`,
-      foot: `<button class="kb-btn is-danger" data-del>${t("Delete tag")}</button><span class="kb-spacer"></span><button class="kb-btn" data-cancel>${t("Cancel")}</button><button class="kb-btn is-primary" data-save>${t("Save")}</button>`,
+  main.querySelector("[data-edit]").onclick = () =>
+    openTagEditor(tag.id, {
+      onSaved: () => go("tag/" + tag.id, true),
+      onDeleted: () => go("tags", true),
     });
-    const v = (k) => d.el.querySelector(`[data-e="${k}"]`).value;
-    d.el.querySelector("[data-cancel]").onclick = d.close;
-    d.el.querySelector("[data-save]").onclick = async () => {
-      try {
-        await gql(`mutation($i: TagUpdateInput!) { tagUpdate(input: $i) { id } }`, {
-          i: { id: tag.id, name: v("name").trim(), description: v("description"), aliases: v("aliases").split(",").map((a) => a.trim()).filter(Boolean) },
-        });
-        tagsCache(true);
-        toast(t("Tag saved"), "ok");
-        d.close();
-        go("tag/" + tag.id, true);
-      } catch (e) {
-        errorToast(e, "Save");
-      }
+  const deepBox = main.querySelector("[data-deep]");
+  if (deepBox)
+    deepBox.onchange = () => {
+      store.set("tagDeep", deepBox.checked);
+      go(location.hash.replace(/^#\/?/, ""), true);
     };
-    d.el.querySelector("[data-del]").onclick = async () => {
-      const r = await confirmDialog({ title: t("Delete tag “{name}”?", { name: tag.name }), text: t("The tag is removed from all items. The items themselves stay."), ok: t("Delete"), danger: true });
-      if (!r.ok) return;
-      try {
-        await gql(`mutation($id: ID!) { tagDestroy(input: { id: $id }) }`, { id: tag.id });
-        tagsCache(true);
-        d.close();
-        toast(t("Tag deleted"), "ok");
-        go("tags", true);
-      } catch (e) {
-        errorToast(e, "Delete");
-      }
-    };
-  };
   const offKey = editKey(main);
   return () => {
     offKey();

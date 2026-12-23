@@ -8,7 +8,7 @@ import { advToFilter, andInto } from "./advfilter.js";
 import { gql, pluginConfig, setPluginConfig } from "./api.js";
 
 // The list's URL parameters that make up a playlist
-export const QUERY_KEYS = ["q", "sort", "dir", "tags", "xtags", "perfs", "pany", "studios", "rating", "fav", "played", "ori", "res", "len", "ia", "tier", "crit", "adv"];
+export const QUERY_KEYS = ["q", "sort", "dir", "tags", "xtags", "perfs", "pany", "studios", "xstudios", "rating", "fav", "played", "ori", "res", "len", "ia", "tier", "crit", "adv"];
 
 // URL parameters → filter state (as the lists keep it)
 export function stateOf(q = {}) {
@@ -22,6 +22,7 @@ export function stateOf(q = {}) {
     perfs: list(q.perfs),
     pany: q.pany === "1" || q.pany === true,
     studios: list(q.studios), // only these studios (and their sub-studios)
+    xstudios: list(q.xstudios), // not these (nor their sub-studios)
     rating: Number(q.rating || 0),
     fav: q.fav === "1" || q.fav === true,
     played: q.played || "",
@@ -36,14 +37,14 @@ export function stateOf(q = {}) {
   };
 }
 
-// Filter state → Stash's filter. base: a page's own restriction ({ filter, tagId }).
+// Filter state → Stash's filter. base: a page's own restriction ({ filter, tagId, deep: the tags below count, too }).
 export function filterOf(kind, st, favId, base) {
   const f = Object.assign({}, base && base.filter);
   const inc = [...st.tags];
   if (base && base.tagId) inc.unshift(base.tagId);
   if (st.fav && favId) inc.push(favId);
   if (inc.length || st.xtags.length) {
-    f.tags = { value: [...new Set(inc)], modifier: "INCLUDES_ALL", depth: 0 };
+    f.tags = { value: [...new Set(inc)], modifier: "INCLUDES_ALL", depth: base && base.deep ? -1 : 0 };
     if (st.xtags.length) f.tags.excludes = st.xtags;
   }
   if (st.perfs.length) {
@@ -54,6 +55,7 @@ export function filterOf(kind, st, favId, base) {
       : { value: st.perfs, modifier: st.pany ? "INCLUDES" : "INCLUDES_ALL" };
   }
   if (st.studios && st.studios.length && !f.studios) f.studios = { value: st.studios, modifier: "INCLUDES", depth: -1 };
+  if (st.xstudios && st.xstudios.length) f.studios = f.studios ? Object.assign({}, f.studios, { excludes: st.xstudios }) : { value: st.xstudios, modifier: "EXCLUDES", depth: -1 };
   if (st.rating) f.rating100 = { value: ratingFilterMin(st.rating), modifier: "GREATER_THAN" };
   if (kind === "scene") {
     if (st.played === "yes") f.play_count = { value: 0, modifier: "GREATER_THAN" };
@@ -101,7 +103,7 @@ export async function labelsFor(st) {
   await Promise.all([
     ...[...st.tags, ...st.xtags].map((id) => one(`query($id: ID!) { findTag(id: $id) { id name } }`, id, "findTag")),
     ...st.perfs.map((id) => one(`query($id: ID!) { findPerformer(id: $id) { id name } }`, id, "findPerformer")),
-    ...(st.studios || []).map((id) => one(`query($id: ID!) { findStudio(id: $id) { id name } }`, id, "findStudio")),
+    ...[...(st.studios || []), ...(st.xstudios || [])].map((id) => one(`query($id: ID!) { findStudio(id: $id) { id name } }`, id, "findStudio")),
   ]);
   return labels;
 }

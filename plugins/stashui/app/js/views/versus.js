@@ -7,7 +7,7 @@
 
 import { esc, icon, toast, errorToast, store, confirmDialog, fmtDuration, fmtRes, starsHtml, plural } from "../ui.js";
 import { t } from "../i18n.js";
-import { gql, pluginConfig, setPluginConfig, routeSignal } from "../api.js";
+import { gql, pluginConfig, setPluginConfig, routeSignal, existingIds, isGone } from "../api.js";
 import { tagPicker } from "./tagpicker.js";
 import { go } from "../main.js";
 import { isGif } from "../pieces.js";
@@ -80,7 +80,7 @@ const markerSpan = (x) => {
 const startElo = (x) => 1500 + (x.rating100 != null ? (x.rating100 - 50) * 6 : 0);
 const today = () => new Date().toISOString().slice(0, 10);
 const KIND_KEYS = ["scene", "image", "performer", "marker"];
-const blank = () => ({ scene: {}, image: {}, performer: {}, marker: {}, votes: 0, day: "", dayVotes: 0, bestStreak: 0, resets: {}, ledger: blankLedger() });
+const blank = () => ({ scene: {}, image: {}, performer: {}, marker: {}, votes: 0, day: "", dayVotes: 0, bestStreak: 0, resets: {}, gone: {}, ledger: blankLedger() });
 // Two states (this browser, Stash – or two devices) → one: per item the one with more matches;
 // after "Start over" the newer start counts for that kind
 function mergeVs(a, b) {
@@ -98,6 +98,13 @@ function mergeVs(a, b) {
   });
   const led = mergeLedger(a.ledger, b.ledger); // (kinds that were started over keep the newer side's ledger, set above)
   KIND_KEYS.forEach((k) => (((a.resets || {})[k] || 0) === ((b.resets || {})[k] || 0) ? (out.ledger[k] = led[k]) : 0));
+  // What was deleted in Stash stays out, also when another browser still has it (gone: { kind: [ids] })
+  KIND_KEYS.forEach((k) => {
+    const gone = [...new Set([...((a.gone || {})[k] || []), ...((b.gone || {})[k] || [])])];
+    if (!gone.length) return;
+    out.gone[k] = gone;
+    gone.forEach((id) => (delete out[k][id], out.ledger[k] && delete out.ledger[k][id]));
+  });
   out.votes = Math.max(a.votes || 0, b.votes || 0);
   out.bestStreak = Math.max(a.bestStreak || 0, b.bestStreak || 0);
   const [n] = [a, b].sort((x, y) => (y.day || "").localeCompare(x.day || ""));
@@ -585,6 +592,17 @@ export function render(main, params = {}) {
   // ---------- Ranking ----------
   let rankSeq = 0; // a newer paint wins (the standings from Stash can come in while one is loading)
   let rankTier = ""; // "": everyone, else only this tier
+  // Compared once, deleted in Stash since: out of the standings. Only what Stash really doesn't list any more – if it can't be
+  // asked, nothing is touched. → how many were taken out
+  async function dropGone(kind) {
+    const there = await existingIds(kind);
+    const gone = Object.keys(data[kind]).filter((id) => !there.has(id));
+    if (!gone.length) return 0;
+    data.gone = Object.assign({}, data.gone, { [kind]: [...new Set([...((data.gone || {})[kind] || []), ...gone])] });
+    gone.forEach((id) => (delete data[kind][id], ((data.ledger || {})[kind] || {})[id] && delete data.ledger[kind][id]));
+    saveData();
+    return gone.length;
+  }
   async function paintRanking() {
     const seq = ++rankSeq;
     const all = Object.entries(rows()).filter(([, r]) => r[1] + r[2] > 0);
@@ -654,13 +672,26 @@ export function render(main, params = {}) {
         box.innerHTML = `<div class="kb-loading">${t("Loading …")}</div>`;
         const titles = new Map();
         try {
-          const ids = [...new Set(entries.map((x) => x[0]))];
+          const out = new Set((data.gone || {})[S.kind] || []); // (deleted since: only their number is left)
+          const ids = [...new Set(entries.map((x) => x[0]))].filter((id) => !out.has(String(id)));
           if (ids.length) (await gql(k.query, { f: { per_page: ids.length }, ids })).r[k.list].forEach((o) => titles.set(o.id, titleOf(S.kind, o)));
         } catch (er) { /* the ids are shown instead */ }
         box.innerHTML = ledgerHtml(entries, titles);
         box.dataset.done = "1";
       };
     } catch (e) {
+      if (alive && seq === rankSeq && isGone(e)) {
+        const n = await dropGone(S.kind).catch(() => 0);
+        if (n) {
+          logEvent("versus", "info", "{n} no longer in Stash – taken out of the standings", { n });
+          if (alive && seq === rankSeq) toast(t("{n} no longer in Stash – taken out of the standings", { n }));
+          if (alive && seq === rankSeq) return paintRanking();
+          return;
+        }
+      }
+      if (!alive || seq !== rankSeq) return;
+      const box = body.querySelector("[data-rank]");
+      if (box) box.innerHTML = `<li class="kb-loading">${t("Couldn't load")}</li>`;
       errorToast(e, t("Ranking"));
     }
   }

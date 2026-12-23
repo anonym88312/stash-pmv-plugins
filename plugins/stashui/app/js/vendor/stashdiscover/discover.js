@@ -1202,9 +1202,9 @@
     // 忽略记录（§5.1 第 1 处）：在管线入口剪一次，最新 / 关注 / 工作室 /
     // 总览计数 / 未读角标全部一次生效。读的是 SSD.dpIgnore 的内存副本，
     // 不做每场景一次 getItem（原 T2）
-    var igScenes = {}, igPerfs = {};
+    var igScenes = {}, igPerfs = {}, igStudios = {};
     try {
-      if (SSD.dpIgnore) { igScenes = SSD.dpIgnore.scenes(); igPerfs = SSD.dpIgnore.performers(); }
+      if (SSD.dpIgnore) { igScenes = SSD.dpIgnore.scenes(); igPerfs = SSD.dpIgnore.performers(); igStudios = SSD.dpIgnore.studios(); }
     } catch (_) {}
     var epPrefix = String(box.endpoint).toLowerCase() + ":";
 
@@ -1212,6 +1212,7 @@
       if (!sc) return;
       var epKey = epPrefix + String(sc.id).toLowerCase();
       if (igScenes[epKey]) return;                         // 场景被忽略
+      if (sc.studio && igStudios[epPrefix + String(sc.studio.id).toLowerCase()]) return; // Stash UI: the studio is ignored
       if (ownedKeys[epKey]) return;                       // 已拥有：stash_id 键
       if (sc.code) {
         var ck = "code:" + String(sc.code).trim().toLowerCase();
@@ -1573,6 +1574,7 @@
       var items = [], hiddenG = 0;
       (entry.scenes || []).forEach(function (sc) {
         if (!sc) return;
+        if (sc.studio && SSD.dpIgnore && SSD.dpIgnore.isStudioIgnored(base.source.endpoint, sc.studio.id)) return; // Stash UI: the studio is ignored
         // 性别偏好（2026-11-28）：至少一个演员符合才留。缓存里存的是原始榜单，
         // 换偏好只重算这里，不重查源站；一页变稀是预期结果（用户已确认）。
         if (SSD.scenePassesGender && !SSD.scenePassesGender(sc, base.source.endpoint)) { hiddenG++; return; }
@@ -6053,7 +6055,7 @@
   }
 
   function ignRows(kind) {
-    var bag = kind === "performers" ? SSD.dpIgnore.performers() : SSD.dpIgnore.scenes();
+    var bag = kind === "performers" ? SSD.dpIgnore.performers() : kind === "studios" ? SSD.dpIgnore.studios() : SSD.dpIgnore.scenes();
     var rows = Object.keys(bag).map(function (k) {
       var r = bag[k] || {};
       return { key: k, at: r.at || 0, title: r.title, code: r.code, date: r.date, studio: r.studio,
@@ -6065,7 +6067,7 @@
     var q = ignNorm(_ignQ);
     if (!q) return rows;
     return rows.filter(function (r) {
-      var hay = kind === "performers"
+      var hay = kind !== "scenes"
         ? [r.name].concat(r.alias_list || []).join(" ")
         : [r.title, r.code, r.studio].concat(r.p || []).join(" ");
       return ignNorm(hay).indexOf(q) !== -1;
@@ -6221,6 +6223,7 @@
     body.appendChild(el("div", "ssd-dp-igmodaltitle", tc("恢复全部", "Restore all")));
     body.appendChild(el("div", "ssd-dp-igmodalmeta",
       isScene ? tc("将恢复 " + n + " 部场景，此操作不可撤销。", n + " scene(s) will be restored. This cannot be undone.")
+              : kind === "studios" ? tc("将恢复 " + n + " 家片商，此操作不可撤销。", n + " studio(s) will be restored. This cannot be undone.")
               : tc("将恢复 " + n + " 位演员，此操作不可撤销。", n + " performer(s) will be restored. This cannot be undone.")));
     var acts = el("div", "ssd-dp-pfactions");
     var yes = el("button", "ssd-dp-btn primary", tc("恢复 " + n + (isScene ? " 部" : " 位"), "Restore " + n));
@@ -6346,13 +6349,14 @@
     // 演员卡片要有国旗/年龄/性别，但旧记录（以及从 scene.performers 忽略的
     // 那些）快照里只有名字 —— 这里按需补一次 box findPerformer，补完靠
     // ssd:ign-enriched 重绘（主 JS 实现，一次最多 12 条、不重复请求）。
-    if (!isScene && rows.length && SSD.dpIgnore && SSD.dpIgnore.backfillPerformers) {
+    if (_ignTab === "performers" && rows.length && SSD.dpIgnore && SSD.dpIgnore.backfillPerformers) {
       try { SSD.dpIgnore.backfillPerformers(12); } catch (_) {}
     }
 
     var tabs = el("div", "ssd-dp-tabs ssd-dp-subtabs ssd-dp-igntabs");
     [["scenes", tc("场景 · " + count.scenes, "Scenes · " + count.scenes)],
-     ["performers", tc("演员 · " + count.performers, "Performers · " + count.performers)]].forEach(function (pair) {
+     ["performers", tc("演员 · " + count.performers, "Performers · " + count.performers)],
+     ["studios", tc("片商 · " + count.studios, "Studios · " + count.studios)]].forEach(function (pair) {
       var b = el("button", "ssd-dp-tab" + (_ignTab === pair[0] ? " on" : ""), pair[1]);
       b.type = "button";
       // 搜索结果数挂 title：去掉行内「共 N 部」之后，这里仍能查到命中多少
@@ -6428,6 +6432,7 @@
       box.textContent = _ignQ
         ? tc("没有匹配「" + _ignQ + "」的记录", "No records match “" + _ignQ + "”")
         : (isScene ? tc("还没有忽略任何场景", "No ignored scenes yet")
+                   : _ignTab === "studios" ? tc("还没有忽略任何片商", "No ignored studios yet")
                    : tc("还没有忽略任何演员", "No ignored performers yet"));
       c.appendChild(box);
       if (_ignQ) {
@@ -6516,9 +6521,9 @@
         pcard.appendChild(el("div", "ssd-dp-igperf-br"));
         var pbtn = el("button", "ssd-dp-btn ghost sm", tc("恢复", "Restore"));
         pbtn.type = "button";
-        pbtn.addEventListener("click", function (e) { e.stopPropagation(); restoreIgn("performers", row.key); });
+        pbtn.addEventListener("click", function (e) { e.stopPropagation(); restoreIgn(_ignTab, row.key); });
         pcard.appendChild(pbtn);
-        pcard.addEventListener("click", function () { openIgnDetail("performers", row); });
+        pcard.addEventListener("click", function () { openIgnDetail(_ignTab, row); });
         grid.appendChild(pcard);
       }
     });
@@ -7071,8 +7076,8 @@
     var ignBox = el("div", "ssd-dp-set-box ssd-dp-set-ign");
     var ignRow = el("div", "ssd-dp-setrow");
     ignRow.appendChild(el("span", "ssd-dp-setname",
-      tc("已忽略：" + ignCnt.scenes + " 部场景 · " + ignCnt.performers + " 位演员",
-         "Ignored: " + ignCnt.scenes + " scenes · " + ignCnt.performers + " performers")));
+      tc("已忽略：" + ignCnt.scenes + " 部场景 · " + ignCnt.performers + " 位演员 · " + ignCnt.studios + " 家片商",
+         "Ignored: " + ignCnt.scenes + " scenes · " + ignCnt.performers + " performers · " + ignCnt.studios + " studios")));
     // 三个入口按钮统一实心（用户 2026-10-30）：设置页整屏都是「带边框的卡片里
     // 放一行控件」，幽灵按钮（透明底 + 细边）看着像没加载完的占位；下拉框是实底
     // 的，并排时更明显。

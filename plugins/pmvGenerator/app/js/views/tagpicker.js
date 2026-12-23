@@ -26,6 +26,54 @@ const matchRank = (name, aliases, q) => {
   return 4;
 };
 
+// What a tag looks like: its picture and description next to the suggestions, for the one under the pointer or picked with
+// ↑/↓ (nothing for a tag that has neither; not on touch screens). One card for all pickers.
+let card = null;
+let cardWatch = 0;
+function hideTagCard() {
+  clearInterval(cardWatch);
+  if (card) card.remove();
+  card = null;
+}
+function showTagCard(tg, at) {
+  const pic = tg && tg.image_path && !/default=true/.test(tg.image_path) ? tg.image_path : "";
+  const text = String((tg && tg.description) || "").trim();
+  if ((!pic && !text) || !at || !at.isConnected || matchMedia("(hover: none)").matches) return hideTagCard();
+  if (card && card.dataset.id === String(tg.id)) return;
+  hideTagCard();
+  card = document.createElement("div");
+  card.className = "kb-tagtip";
+  card.dataset.id = tg.id;
+  card.innerHTML = `${pic ? `<img alt="" src="${esc(pic)}">` : ""}<b>${esc(tg.name)}</b>${text ? `<p>${esc(text.length > 320 ? text.slice(0, 320) + " …" : text)}</p>` : ""}`;
+  const img = card.querySelector("img");
+  if (img)
+    img.onerror = () => {
+      // (some plugins set a video as a tag's picture)
+      const v = document.createElement("video");
+      v.muted = v.loop = v.autoplay = v.playsInline = true;
+      v.onerror = () => v.remove();
+      v.onloadeddata = () => place(at);
+      v.src = pic;
+      img.replaceWith(v);
+    };
+  if (img) img.onload = () => place(at);
+  document.body.append(card);
+  place(at);
+  // (the list went away without a word, e.g. its window was closed)
+  cardWatch = setInterval(() => (!at.isConnected || !at.offsetParent) && hideTagCard(), 400);
+}
+// Beside the list – left of it when there is no room on the right –, inside the window
+function place(at) {
+  if (!card || !at.isConnected) return;
+  const r = at.getBoundingClientRect();
+  const list = (at.closest(".kb-sugg") || at).getBoundingClientRect();
+  const w = card.offsetWidth;
+  const right = list.right + 10 + w <= innerWidth - 8;
+  card.style.left = Math.max(8, right ? list.right + 10 : list.left - w - 10) + "px";
+  card.style.top = Math.max(8, Math.min(r.top - 8, innerHeight - card.offsetHeight - 8)) + "px";
+}
+
+// opts.hide: ids that aren't offered (e.g. the tag being edited)
 export function tagPicker(host, opts) {
   let inc = [...(opts.include || [])];
   let exc = [...(opts.exclude || [])];
@@ -56,9 +104,11 @@ export function tagPicker(host, opts) {
   }
   const emit = () => opts.onChange && opts.onChange([...inc], [...exc]);
 
+  const tip = (i) => (sugg.hidden || i < 0 || !shown[i] ? hideTagCard() : showTagCard(shown[i], sugg.querySelector(`[data-i="${i}"]`)));
   function showSugg() {
     try {
       paintSugg();
+      tip(active);
     } catch (e) {
       console.error("tag picker", e);
       sugg.innerHTML = `<button type="button" disabled>${esc(t("Couldn't show the tags: {msg}", { msg: e.message }))}</button>`;
@@ -77,7 +127,7 @@ export function tagPicker(host, opts) {
       return;
     }
     shown = tags
-      .filter((tg) => !inc.includes(tg.id) && !exc.includes(tg.id))
+      .filter((tg) => !inc.includes(tg.id) && !exc.includes(tg.id) && !(opts.hide || []).includes(tg.id))
       .filter((tg) => !q || tg.name.toLowerCase().includes(q) || (tg.aliases || []).some((a) => a.toLowerCase().includes(q)));
     if (q) shown = shown.map((tg) => [matchRank(tg.name, tg.aliases, q), tg]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
     // Nothing typed = browsing: the most used first, a long list to scroll (a name typed: the 30 best matches)
@@ -147,7 +197,16 @@ export function tagPicker(host, opts) {
       showSugg();
     }
   });
-  input.addEventListener("blur", () => setTimeout(() => (sugg.hidden = true), 150));
+  input.addEventListener("blur", () => {
+    hideTagCard();
+    setTimeout(() => (sugg.hidden = true), 150);
+  });
+  sugg.addEventListener("pointerover", (e) => {
+    const b = e.target.closest("[data-i]");
+    if (e.pointerType !== "touch") tip(b ? Number(b.dataset.i) : -1);
+  });
+  sugg.addEventListener("pointerleave", () => tip(active));
+  sugg.addEventListener("scroll", hideTagCard, { passive: true });
   input.addEventListener("keydown", (e) => {
     const max = shown.length + (sugg.querySelector("[data-create]") ? 1 : 0);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -175,7 +234,7 @@ export function tagPicker(host, opts) {
     browseBtn.onclick = async () => {
       const m = await import("./tagbrowse.js");
       m.openTagBrowser({
-        tags,
+        tags: opts.hide ? tags.filter((tg) => !opts.hide.includes(tg.id)) : tags,
         selected: () => inc,
         onToggle: (tg, on) => {
           learn([tg]);

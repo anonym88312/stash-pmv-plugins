@@ -2950,16 +2950,18 @@ async function clipSpec(S) {
     return { kinds: ["marker"], filter: () => m, either };
   }
   const kinds = S.source === "both" ? ["scene", "image"] : [S.source];
-  if (mustTags(S, favId).length && anyTags(S).length > 1) {
+  const mainAny = mustTags(S, favId).length > 0 && anyTags(S).length > 1;
+  if (mainAny || eitherOf(S)) {
     // Stash can't ask "all of these and any of those" in one filter (a second tag condition is ignored or empties
-    // the result) – so the items with the main tags are listed with their tags and picked here, then asked by id
+    // the result) – so the items with the main tags are listed with their tags and picked here, then asked by id.
+    // Tags or performers, too: two lists put together – one filter with OR can leave out what only its second half finds
     const idsBy = {};
     for (const k of kinds) {
       if (!eitherOf(S)) idsBy[k] = await pickByTags(k, S, favId);
       else {
         // tags or performers: those with the tags, and those of the performers
         const [byTags, byPerfs] = eitherParts(S);
-        idsBy[k] = [...new Set([...(await pickByTags(k, byTags, favId)), ...(await listIds(k, buildFilter(k, byPerfs, favId)))])];
+        idsBy[k] = [...new Set((await Promise.all([mainAny ? pickByTags(k, byTags, favId) : keptIds(k, buildFilter(k, byTags, favId)), keptIds(k, buildFilter(k, byPerfs, favId))])).flat())];
       }
     }
     return { kinds, filter: () => ({}), idsBy };
@@ -3035,6 +3037,14 @@ async function listIds(kind, f) {
 }
 
 const pickCache = new Map(); // filter → { at, ids } (the clips are fetched page by page – don't list everything each time)
+async function keptIds(kind, f) {
+  const key = kind + "=" + JSON.stringify(f);
+  const hit = pickCache.get(key);
+  if (hit && Date.now() - hit.at < 60000) return hit.ids;
+  const ids = await listIds(kind, f);
+  pickCache.set(key, { at: Date.now(), ids });
+  return ids;
+}
 async function pickByTags(kind, S, favId) {
   const f = buildFilter(kind, Object.assign({}, S, { tags: [], xtags: [], tagMode: "all" }), favId);
   const any = new Set(anyTags(S));

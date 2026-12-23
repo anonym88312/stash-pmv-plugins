@@ -820,6 +820,7 @@ export function openSettings(focus) {
     ${sw("scan", t("Scan into Stash"), t("After downloading, Stash scans the folders that got new videos."))}
     ${sw("meta", t("Fill in date and creator"), t("Once Stash has the new videos, RedTok sets their date, the creator as the studio and the RedGifs link. Needs this page to stay open for a minute."))}
     ${sw("metaTags", t("Add RedGifs tags as Stash tags"), t("Off by default: it can add many new tags to your Stash tag list. On: the tags RedGifs shows for a saved video are put on its scene (missing ones are created)."))}
+    ${sw("tagsOwn", t("Only tags you already have"), t("For the switch above: RedGifs tags that your Stash doesn't know (by name or alias) are left out instead of being created."))}
     ${sw("metaPerf", t("Add the creator as a performer"), t("Off by default. On: the creator becomes a performer in Stash (created if missing, with their RedGifs link) and is put on the scene."))}
     <h3 class="sh">${esc(t("Your feed"))}</h3>
     ${sw("algo", t("Smart For You"), t("For You learns from what you watch, like, save and skip, and picks the next videos from several places: your niches, #tags and creators, what's trending or new, and things to try. Off: the older, simple mix."))}

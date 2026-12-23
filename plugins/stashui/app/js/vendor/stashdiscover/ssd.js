@@ -15,6 +15,8 @@
  *    kind "ratelimit" (+ retry_after), so the plugin's own throttle and retry (boxGateTake / retryWaitFor) work on top of it as in the original
  *  - the resource search has a "Sort" row (Best match / Seeders / Size / Date) above the results (renderSearchResults; pull request by Fixik071)
  *  - the connection test (openConnectionTest, backend mode ssd_test) is a dialog opened from Discover → Settings instead of a button on Stash's plugin settings page
+ *  - studios can be ignored, too (the ignore list has a third part "studios" next to scenes and performers: ignoreStudio, isStudioIgnored,
+ *    the "Ignore studio" button in the scene window, the Studios tab of the ignore records in discover.js)
  *  - not part of this file: the lazy loading of discover.js (Stash UI imports it itself)
  *  - more languages: tc(zh, en) looks the English text up in window.__ssdStrings (our translations, locales/<lang>.js) when the language
  *    isn't zh – see trEn() below; the [zh, en] tables that were read with isZh() (boxErrText, panelTitle, genderText) go through tc(),
@@ -5996,6 +5998,7 @@
   function isItemIgnored(item) {
     if (!SSD.dpIgnore) return false;
     var ep = item.endpoint || (item.box && item.box.endpoint);
+    if (item.scene && item.scene.studio && SSD.dpIgnore.isStudioIgnored(ep, item.scene.studio.id)) return true;
     return SSD.dpIgnore.isSceneIgnored(ep, item.scene && item.scene.id);
   }
 
@@ -7919,6 +7922,16 @@
       onConfirm: function () { toggleIgnoreScene(item); },
     });
     btnRow.appendChild(banBtn);
+    // Stash UI: everything from this studio
+    var stu = item.scene && item.scene.studio;
+    var stuEp = item.endpoint || (item.box && item.box.endpoint);
+    if (stu && stu.id && stuEp && SSD.dpIgnore && !SSD.dpIgnore.isStudioIgnored(stuEp, stu.id)) {
+      btnRow.appendChild(ssdBanButton({
+        label: tc("忽略片商", "Ignore studio"),
+        title: tc("忽略这家片商的全部场景（可在忽略记录里恢复）", "Ignore everything from this studio (restore from the ignore records)") + (stu.name ? " – " + stu.name : ""),
+        onConfirm: function () { toggleIgnoreStudio(item, stuEp, stu); },
+      }));
+    }
     // 窄屏分列要看实际有几颗（stashdb 源多一颗 Whisparr），数目交给 CSS
     syncActCols(btnRow);
 
@@ -9052,6 +9065,28 @@
   }
 
   // ─── Action: ignore one scene (§C8 / §5.2) ───────────────────────────────
+
+  function toggleIgnoreStudio(item, endpoint, stu) {
+    function changed() {
+      try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
+      if (!item._dp) renderTabContent();
+    }
+    SSD.dpIgnore.ignoreStudio({ endpoint: endpoint, id: stu.id, name: stu.name }).then(function (r) {
+      if (!r.ok) { SSD.toast(ignFailText(r), { duration: 8000 }); return; }
+      closeModal();
+      changed();
+      var name = stu.name || String(stu.id);
+      SSD.toast(tc("已忽略「" + name + "」", "Ignored: " + name), {
+        actionText: tc("撤销", "Undo"),
+        onAction: function () {
+          SSD.dpIgnore.remove("studios", r.key).then(function (u) {
+            if (!u.ok) SSD.toast(ignFailText(u), { duration: 8000 });
+            changed();
+          });
+        },
+      });
+    });
+  }
 
   function toggleIgnoreScene(item) {
     if (!SSD.dpIgnore) return;   // 进退业务逻辑：二次确认交给 ssdBanButton
@@ -11555,13 +11590,14 @@
   // 演员页 tab 共用同一份内存副本 —— 不做每场景一次 localStorage.getItem（原 T2）
   function ignoreStore() {
     if (_ignoreMemo) return _ignoreMemo;
-    var st = { scenes: {}, performers: {}, trimmed: 0 };
+    var st = { scenes: {}, performers: {}, studios: {}, trimmed: 0 };
     try {
       var raw = localStorage.getItem(DP_IGNORE_KEY);
       var o = raw ? JSON.parse(raw) : null;
       if (o && typeof o === "object") {
         if (o.scenes && typeof o.scenes === "object") st.scenes = o.scenes;
         if (o.performers && typeof o.performers === "object") st.performers = o.performers;
+        if (o.studios && typeof o.studios === "object") st.studios = o.studios;
         if (typeof o.trimmed === "number" && o.trimmed > 0) st.trimmed = o.trimmed;
       }
     } catch (e) {
@@ -11575,7 +11611,7 @@
 
   function ignorePayload(st, extraDropped) {
     return JSON.stringify({
-      scenes: st.scenes, performers: st.performers,
+      scenes: st.scenes, performers: st.performers, studios: st.studios,
       trimmed: (st.trimmed || 0) + (extraDropped || 0),
     });
   }
@@ -11585,7 +11621,7 @@
   // 条数写进 store.trimmed，管理页显性提示，不做静默衰减。
   function ignoreTrim(st) {
     var dropped = 0;
-    ["scenes", "performers"].forEach(function (kind) {
+    ["scenes", "performers", "studios"].forEach(function (kind) {
       var bag = st[kind];
       var keys = Object.keys(bag);
       if (keys.length <= IGNORE_MAX_PER_KIND) return;
@@ -11599,7 +11635,7 @@
     // 字符预算：两头一起按 at 最旧逐个淘汰，直到进预算
     while (payload.length > IGNORE_MAX_CHARS) {
       var kind = null, k = null, at = Infinity;
-      ["scenes", "performers"].forEach(function (kd) {
+      ["scenes", "performers", "studios"].forEach(function (kd) {
         var bag = st[kd];
         Object.keys(bag).forEach(function (kk) {
           var v = bag[kk] && bag[kk].at || 0;
@@ -11687,10 +11723,10 @@
       _dpMetaRev.ignore = r.rev || 0;
       try { sessionStorage.setItem(DP_IGN_REV_KEY, String(_dpMetaRev.ignore)); } catch (_) {}
       var d = r.data || {};
-      var n = Object.keys(d.scenes || {}).length + Object.keys(d.performers || {}).length;
+      var n = Object.keys(d.scenes || {}).length + Object.keys(d.performers || {}).length + Object.keys(d.studios || {}).length;
       if (!SSD.dpIgnore) return null;
       var local = SSD.dpIgnore.store() || { scenes: {}, performers: {} };
-      var have = Object.keys(local.scenes || {}).length + Object.keys(local.performers || {}).length;
+      var have = Object.keys(local.scenes || {}).length + Object.keys(local.performers || {}).length + Object.keys(local.studios || {}).length;
       if (n) {
         SSD.dpIgnore.adopt(d);
         try { window.dispatchEvent(new CustomEvent("ssd:ignore-changed")); } catch (_) {}
@@ -11709,10 +11745,11 @@
   }
 
   function ignoreAdopt(data) {
-    var st = { scenes: {}, performers: {}, trimmed: 0 };
+    var st = { scenes: {}, performers: {}, studios: {}, trimmed: 0 };
     if (data && typeof data === "object") {
       if (data.scenes && typeof data.scenes === "object") st.scenes = data.scenes;
       if (data.performers && typeof data.performers === "object") st.performers = data.performers;
+      if (data.studios && typeof data.studios === "object") st.studios = data.studios;
       if (typeof data.trimmed === "number" && data.trimmed > 0) st.trimmed = data.trimmed;
     }
     _ignoreMemo = st;
@@ -11729,7 +11766,7 @@
       return Promise.resolve({ ok: false, dropped: r.dropped,
         error: tc("共享存储还没就绪", "shared storage is not ready") });
     }
-    return M.put("ignore", { scenes: st.scenes, performers: st.performers, trimmed: st.trimmed || 0 })
+    return M.put("ignore", { scenes: st.scenes, performers: st.performers, studios: st.studios, trimmed: st.trimmed || 0 })
       .then(function (res) {
         if (res && res.ok) {
           try { localStorage.setItem(DP_IGNORE_KEY, ignorePayload(ignoreStore())); }
@@ -11832,6 +11869,22 @@
     });
   }
 
+  // Stash UI: a whole studio (of one stash-box). o: { endpoint, id, name }
+  function ignoreStudio(o) {
+    o = o || {};
+    var ep = String(o.endpoint || "").toLowerCase();
+    if (!ep || !o.id) return Promise.resolve({ ok: false, error: "no key" });
+    var k = ignoreKey(ep, o.id);
+    var bag = ignoreStore().studios;
+    var prev = bag[k] || null;
+    if (!prev) bag[k] = { at: Date.now(), name: ignClip(o.name, IGN_TEXT_CAP.studio) };
+    return ignorePersist().then(function (r) {
+      if (!r.ok && !r.stale && !prev) delete ignoreStore().studios[k];
+      r.key = k;
+      return r;
+    });
+  }
+
   // ─── 快照补全：把「国籍 / 生日 / 性别 / 别名」补进已有记录 ─────────────────
   // 为什么需要：忽略的入口有三处，手上有多少字段取决于那一处的数据来源。
   //   · 发现页批量忽略：演员对象来自 scene.performers，只有 id/name/图
@@ -11918,7 +11971,7 @@
 
   function ignoreRemove(kind, key) {
     var st = ignoreStore();
-    var name = kind === "performers" ? "performers" : "scenes";
+    var name = kind === "performers" || kind === "studios" ? kind : "scenes";
     var bag = st[name];
     var prev = bag[key];
     if (!prev) return Promise.resolve({ ok: true, removed: 0 });
@@ -11936,7 +11989,7 @@
 
   function ignoreRestoreAll(kind) {
     var st = ignoreStore();
-    var name = kind === "performers" ? "performers" : "scenes";
+    var name = kind === "performers" || kind === "studios" ? kind : "scenes";
     var bag = st[name];
     var n = Object.keys(bag).length;
     var prev = bag;
@@ -11956,12 +12009,17 @@
     store: ignoreStore,
     scenes: function () { return ignoreStore().scenes; },
     performers: function () { return ignoreStore().performers; },
+    studios: function () { return ignoreStore().studios; },
     isSceneIgnored: function (endpoint, sceneId) {
       return !!ignoreStore().scenes[ignoreKey(endpoint, sceneId)];
     },
     isPerformerIgnored: function (endpoint, stashId) {
       return !!ignoreStore().performers[ignoreKey(endpoint, stashId)];
     },
+    isStudioIgnored: function (endpoint, studioId) {
+      return !!studioId && !!ignoreStore().studios[ignoreKey(endpoint, studioId)];
+    },
+    ignoreStudio: ignoreStudio,
     ignoreScene: ignoreScene,
     ignorePerformer: ignorePerformer,
     remove: ignoreRemove,
@@ -11974,7 +12032,7 @@
     trimmed: function () { return ignoreStore().trimmed || 0; },
     count: function () {
       var st = ignoreStore();
-      return { scenes: Object.keys(st.scenes).length, performers: Object.keys(st.performers).length };
+      return { scenes: Object.keys(st.scenes).length, performers: Object.keys(st.performers).length, studios: Object.keys(st.studios).length };
     },
     // 管理页打开时按需补全演员快照（国籍/生日/性别/别名）
     backfillPerformers: backfillIgnoredPerformers,
@@ -11988,7 +12046,7 @@
       var st = ignoreStore();
       return JSON.stringify({
         version: 1, exportedAt: new Date().toISOString(),
-        trimmed: st.trimmed || 0, scenes: st.scenes, performers: st.performers,
+        trimmed: st.trimmed || 0, scenes: st.scenes, performers: st.performers, studios: st.studios,
       }, null, 2);
     },
     // 导入（用户 2026-10-29）：导出的反操作。只补本地没有的键 —— 已有的记录
@@ -12000,13 +12058,13 @@
       catch (e) { return { ok: false, error: tc("JSON 解析失败", "not valid JSON"), added: 0, skipped: 0, invalid: 0, fileVersion: 0 }; }
       if (!o || typeof o !== "object") return { ok: false, error: tc("不是忽略记录文件", "not an ignore-list file"), added: 0, skipped: 0, invalid: 0, fileVersion: 0 };
       var st = ignoreStore();
-      var beforeS = Object.assign({}, st.scenes), beforeP = Object.assign({}, st.performers);
+      var beforeS = Object.assign({}, st.scenes), beforeP = Object.assign({}, st.performers), beforeT = Object.assign({}, st.studios);
       var added = 0, skipped = 0, invalid = 0;
       // 版本握手（用户 2026-10-30 审计定稿）：v1 = 当前结构，字段见 exportJSON。
       // 更高版本不拒绝也不猜 —— 只按已知字段重建（多余字段本来就不透传），
       // 把版本号带回去让管理页提示一句「文件比插件新」。
       var fileVersion = Number(o.version) || 1;
-      ["scenes", "performers"].forEach(function (kind) {
+      ["scenes", "performers", "studios"].forEach(function (kind) {
         var src = o[kind];
         if (!src || typeof src !== "object") return;
         Object.keys(src).forEach(function (k) {
@@ -12050,6 +12108,7 @@
           var cur = ignoreStore();
           cur.scenes = beforeS;
           cur.performers = beforeP;
+          cur.studios = beforeT;
         }
         return { ok: w.ok, added: w.ok ? added : 0, skipped: skipped, invalid: invalid,
                  fileVersion: fileVersion, dropped: w.dropped || 0, stale: !!w.stale,
@@ -12885,10 +12944,11 @@
       // skipPrev / today 已在查询前算好：续页判定和计数必须同一口径。
       var today = pollToday;
       // 忽略记录（§5.1 第 2 处）：页面看不见了但红点还在数 = 最典型的"忽略了还提醒"
-      var ignScenes = {}, ignPerfs = {};
+      var ignScenes = {}, ignPerfs = {}, ignStudios = {};
       try {
         ignScenes = SSD.dpIgnore.scenes();
         ignPerfs = SSD.dpIgnore.performers();
+        ignStudios = SSD.dpIgnore.studios();
       } catch (_) {}
       var n = 0;
       (results || []).forEach(function (r) {
@@ -12900,6 +12960,7 @@
           if (skipPrev && sc.release_date && sc.release_date > today) return;
           var sceneKey = r.ep + ":" + String(sc.id || "").toLowerCase();
           if (ignScenes[sceneKey]) return;
+          if (sc.studio && ignStudios[r.ep + ":" + String(sc.studio.id || "").toLowerCase()]) return;
           if (readFresh(sceneKey)) return;
           // 关注页的管线会剔除「本地已拥有」的场景（stash_id 键 + 开关打开时的
           // code 键）。角标不剔除的话就是「角标 2、关注页一片空白」（用户 2026-11-02）。

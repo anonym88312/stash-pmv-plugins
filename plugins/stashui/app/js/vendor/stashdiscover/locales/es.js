@@ -736,4 +736,10 @@ export default {
   "ThePornDB has no popularity ranking — this tab lists the newest releases site-wide": "ThePornDB no tiene ranking de popularidad: esta pestaña lista lo más nuevo del sitio",
   "Gender filter": "Filtro de género",
   "Read marks": "Marcas de leído",
+  "Ignore studio": "Ignorar estudio",
+  "Ignore everything from this studio (restore from the ignore records)": "Ignorar todo lo de este estudio (se restaura desde la lista de ignorados)",
+  "Studios · {0}": "Estudios · {0}",
+  "No ignored studios yet": "Aún no hay estudios ignorados",
+  "{0} studio(s) will be restored. This cannot be undone.": "Se restaurarán {0} estudio(s). No se puede deshacer.",
+  "Ignored: {0} scenes · {1} performers · {2} studios": "Ignorados: {0} escenas · {1} artistas · {2} estudios",
 };

@@ -405,4 +405,6 @@ export default {
   "Follow them": "关注他们",
   "{n} creator followed": "已关注 {n} 位创作者",
   "{n} creators followed": "已关注 {n} 位创作者",
+  "Only tags you already have": "只使用已有的标签",
+  "For the switch above: RedGifs tags that your Stash doesn't know (by name or alias) are left out instead of being created.": "针对上面的开关：你的 Stash 中没有的 RedGifs 标签（按名称或别名）会被忽略，而不是新建。",
 };

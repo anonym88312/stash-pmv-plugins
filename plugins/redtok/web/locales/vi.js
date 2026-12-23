@@ -403,4 +403,6 @@ export default {
   "Follow them": "Theo dõi họ",
   "{n} creator followed": "Đã theo dõi {n} người sáng tạo",
   "{n} creators followed": "Đã theo dõi {n} người sáng tạo",
+  "Only tags you already have": "Chỉ các thẻ bạn đã có",
+  "For the switch above: RedGifs tags that your Stash doesn't know (by name or alias) are left out instead of being created.": "Dành cho công tắc phía trên: các thẻ RedGifs mà Stash của bạn chưa có (theo tên hoặc bí danh) sẽ bị bỏ qua thay vì được tạo.",
 };

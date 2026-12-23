@@ -45,6 +45,7 @@ function readState(q, kind, defaults) {
     perfs: (q.perfs || "").split(",").filter(Boolean),
     pany: q.pany === "1",
     studios: (q.studios || "").split(",").filter(Boolean),
+    xstudios: (q.xstudios || "").split(",").filter(Boolean),
     rating: Number(q.rating || 0),
     fav: q.fav === "1",
     played: q.played || "",
@@ -91,7 +92,7 @@ export function mediaBrowser(host, opts) {
     if (sf && k === sf.kind && Object.keys(sf.filter).length) andInto(f, sf.filter);
     return f;
   };
-  let filterOpen = !!(st.tags.length || st.xtags.length || st.perfs.length || st.studios.length || st.rating || st.fav || st.played || st.ori || st.res || st.len || st.ia || st.tier.length || st.crit || st.adv);
+  let filterOpen = !!(st.tags.length || st.xtags.length || st.perfs.length || st.studios.length || st.xstudios.length || st.rating || st.fav || st.played || st.ori || st.res || st.len || st.ia || st.tier.length || st.crit || st.adv);
   let unfloat = null; // stops the floating Filter panel following the toolbar
   const rowH = () => store.get("rowHeight", 250);
   // the "Both" tab – scenes and images in one list, merged in the chosen order (mixlist.js);
@@ -363,14 +364,17 @@ export function mediaBrowser(host, opts) {
     // Studios – only when the library has any (a studio's own page already is that filter)
     const sp = box.querySelector("[data-sp]");
     studiosCache().then((all) => {
-      if ((!all.length && !st.studios.length) || (opts.base && (opts.base(kind) || {}).filter && opts.base(kind).filter.studios)) return;
+      if ((!all.length && !st.studios.length && !st.xstudios.length) || (opts.base && (opts.base(kind) || {}).filter && opts.base(kind).filter.studios)) return;
       sp.hidden = false;
       studioPicker(sp, {
         include: st.studios,
+        out: st.xstudios,
+        allowExclude: true,
         multi: true,
-        placeholder: t("Add studio …"),
-        onChange: (ids) => {
+        placeholder: t("Add studio (right-click a studio to exclude it)"),
+        onChange: (ids, not) => {
           st.studios = ids;
+          st.xstudios = not;
           apply();
         },
       });
@@ -387,6 +391,7 @@ export function mediaBrowser(host, opts) {
     perfs: st.perfs.join(","),
     pany: st.pany && st.perfs.length > 1 ? "1" : "",
     studios: st.studios.join(","),
+    xstudios: st.xstudios.join(","),
     rating: st.rating || "",
     fav: st.fav ? "1" : "",
     played: st.played,
@@ -831,7 +836,7 @@ export function mediaBrowser(host, opts) {
       return;
     }
     if (e.target.closest("[data-clear]") || e.target.closest("[data-clearall]")) {
-      Object.assign(st, { q: "", tags: [], xtags: [], perfs: [], pany: false, studios: [], rating: 0, fav: false, played: "", ori: "", res: "", len: "", ia: "", tier: [], crit: "", adv: "" });
+      Object.assign(st, { q: "", tags: [], xtags: [], perfs: [], pany: false, studios: [], xstudios: [], rating: 0, fav: false, played: "", ori: "", res: "", len: "", ia: "", tier: [], crit: "", adv: "" });
       const qi = $("[data-q]");
       if (qi) qi.value = "";
       renderTools();

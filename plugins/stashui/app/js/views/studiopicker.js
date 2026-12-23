@@ -24,9 +24,11 @@ export function studiosCache(force) {
 }
 
 // opts: { include: [id], names: { id: name } (for studios the cache doesn't know yet), multi, exclude: [id] (not offered),
+//         allowExclude: right-click a chip = leave that studio out, out: [id] (left out at the start; onChange then gets a second list),
 //         create(name) → { id, name } (a typed-in new name makes a studio), placeholder, onChange(ids) }
 export function studioPicker(host, opts) {
   let inc = [...(opts.include || [])];
+  let exc = [...(opts.out || [])];
   let studios = [];
   let active = -1;
   let shown = [];
@@ -41,11 +43,12 @@ export function studioPicker(host, opts) {
 
   const name = (id) => (studios.find((s) => s.id === id) || {}).name || known[id] || "#" + id;
   function renderChips() {
-    chips.innerHTML = inc.map((id) => `<span class="kb-chip is-on" data-id="${esc(id)}">${esc(name(id))}<button type="button" data-rm="${esc(id)}" aria-label="${t("Remove")}">×</button></span>`).join("");
-    chips.hidden = !inc.length;
+    const chip = (id, cls, title) => `<span class="kb-chip ${cls}" data-id="${esc(id)}"${title ? ` title="${esc(title)}"` : ""}>${esc(name(id))}<button type="button" data-rm="${esc(id)}" aria-label="${t("Remove")}">×</button></span>`;
+    chips.innerHTML = inc.map((id) => chip(id, "is-on", opts.allowExclude ? t("Right-click: exclude") : "")).join("") + exc.map((id) => chip(id, "is-not", t("Excluded"))).join("");
+    chips.hidden = !inc.length && !exc.length;
     input.hidden = !opts.multi && inc.length > 0; // one studio: the chip is the whole field
   }
-  const emit = () => opts.onChange && opts.onChange([...inc]);
+  const emit = () => opts.onChange && opts.onChange([...inc], [...exc]);
 
   function showSugg() {
     const q = input.value.trim().toLowerCase();
@@ -54,7 +57,7 @@ export function studioPicker(host, opts) {
       return;
     }
     shown = studios
-      .filter((s) => !inc.includes(s.id) && !(opts.exclude || []).includes(s.id))
+      .filter((s) => !inc.includes(s.id) && !exc.includes(s.id) && !(opts.exclude || []).includes(s.id))
       .filter((s) => !q || s.name.toLowerCase().includes(q) || (s.aliases || []).some((a) => a.toLowerCase().includes(q)));
     if (q) shown = shown.map((s) => [matchRank(s.name, s.aliases, q), s]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
     shown = shown.slice(0, 30);
@@ -127,9 +130,25 @@ export function studioPicker(host, opts) {
     const rm = e.target.closest("[data-rm]");
     if (!rm) return;
     inc = inc.filter((x) => x !== rm.dataset.rm);
+    exc = exc.filter((x) => x !== rm.dataset.rm);
     renderChips();
     emit();
     if (!opts.multi) input.focus();
+  });
+  chips.addEventListener("contextmenu", (e) => {
+    const c = e.target.closest(".kb-chip");
+    if (!c || !opts.allowExclude) return;
+    e.preventDefault();
+    const id = c.dataset.id;
+    if (inc.includes(id)) {
+      inc = inc.filter((x) => x !== id);
+      exc.push(id);
+    } else {
+      exc = exc.filter((x) => x !== id);
+      inc.push(id);
+    }
+    renderChips();
+    emit();
   });
 
   studiosCache()
