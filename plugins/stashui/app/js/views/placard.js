@@ -13,6 +13,15 @@ import { critOf } from "../ratingx.js";
 import { GENDERS, countryOf } from "./performers.js";
 import { textBox } from "../markdown.js";
 
+const TAGS_SHOWN = 8; // the rest behind "…"
+
+// Long lists of tags are cut off; a single tag too many is simply shown (the button would take its place anyway)
+function tagsHtml(tags) {
+  if (!tags.length) return "";
+  const cut = tags.length > TAGS_SHOWN + 1 ? tags.length - TAGS_SHOWN : 0;
+  return `<div class="kb-chips kb-plc-tags">${tags.map((tg, i) => `<a class="kb-chip${cut && i >= TAGS_SHOWN ? " is-extra" : ""}" href="#/tag/${tg.id}">${esc(tg.name)}</a>`).join("")}${cut ? `<button type="button" class="kb-chip kb-plc-moretags" data-moretags aria-expanded="false"><span>… +${cut}</span><span>${t("Show less")}</span></button>` : ""}</div>`;
+}
+
 function fileInfo(kind, x) {
   if (kind === "scene") {
     const f = x.files[0] || {};
@@ -111,6 +120,26 @@ export function placardHtml(kind, x) {
         <button class="kb-plc-btn${fav ? " is-on" : ""}" data-fav title="${t("Favorite (H)")}"><span class="kb-dotmini"></span>${fav ? t("Favorite") : t("Add to favorites")}</button>
         ${kind === "scene" ? `<button class="kb-plc-btn" data-advrate title="${t("Rate by several criteria – Stash's rating follows")}">★+ ${t("Detailed")}</button>` : ""}
         <button class="kb-plc-btn" data-o title="${t("O counter (O), right-click subtracts one")}">${icon("drop")}<span data-ocount>${x.o_counter || 0}</span></button>
+        <span class="kb-plc-more">
+          <button type="button" class="kb-plc-btn" data-plcmore title="${t("More actions")}" aria-label="${t("More actions")}" aria-haspopup="true" aria-expanded="false">${icon("more")}</button>
+          <div class="kb-plc-menu" data-plcmenu hidden>
+            <button class="kb-plc-btn" data-edit>${icon("edit")}${t("Edit")}</button>
+            <button class="kb-plc-btn" data-queue>${icon("queue")}${t("Queue")}</button>
+            <button class="kb-plc-btn is-danger" data-delete title="${t("Delete this item (asks first)")}">${icon("close")}${t("Delete")}</button>
+            ${folder ? `<button class="kb-plc-btn" data-folder title="${esc(folder)}">${icon("folder")}${t("Folder")}</button>` : ""}
+            ${info.path ? `<button class="kb-plc-btn" data-reveal title="${t("Show the file in Explorer / Finder on the computer Stash runs on (if that isn't this one, the path is copied)")}">${icon("folder")}${t("Show file")}</button>` : ""}
+            ${kind === "scene" ? `<button class="kb-plc-btn" data-extplay title="${t("Play this scene in an external player (mpv, VLC …) – for formats the browser can't play")}">${icon("tv")}${t("External player")}</button>` : ""}
+            ${kind === "scene" ? `<button class="kb-plc-btn" data-cover title="${t("Use the frame you're looking at as the scene's cover")}">${icon("image")}${t("Cover")}</button>` : ""}
+            ${kind === "scene" ? `<button class="kb-plc-btn" data-funscript title="${esc(x.interactive ? t("This scene has a funscript – choose another one to replace it") : t("Give this scene a funscript (for The Handy) – it's put next to the video"))}">${icon("plug")}${x.interactive ? t("Funscript ✓") : t("Funscript")}</button>` : ""}
+            ${kind === "scene" ? `<button class="kb-plc-btn" data-cut title="${t("Cut parts out of this video and save them as new videos")}">${icon("scissors")}${t("Cut clips")}</button>` : ""}
+            ${kind === "scene" ? `<button class="kb-plc-btn" data-vedit title="${t("Shorten this video or crop its picture – the file is replaced by the result")}">${icon("crop")}${t("Crop / edit")}</button>` : ""}
+            ${kind === "scene" ? `<button class="kb-plc-btn" data-gif title="${t("Make an animated GIF of a part of this video")}">${icon("film")}${t("GIF")}</button>` : ""}
+            ${kind === "scene" ? `<button class="kb-plc-btn" data-wlink title="${t("Make a public link to this video that anybody can open in a web browser")}">${icon("share")}${t("Watch link")}</button>` : ""}
+            ${kind === "scene" && needsPhash(x) ? `<button class="kb-plc-btn" data-phash title="${t("This file has no phash yet – StashDB can't find or check it by its picture. Make one now (a task, a few seconds to a minute).")}">${icon("bolt")}${t("Generate pHash")}</button>` : ""}
+            ${kind === "scene" ? `<button class="kb-plc-btn" data-draft title="${t("Send this scene to StashDB as a draft – you check and submit it on the site")}">${icon("plus")}${t("To StashDB")}</button>` : ""}
+            ${kind === "scene" && app.pmvPlugin !== null ? `<button class="kb-plc-btn" data-music title="${t("Use the music in the PMV Generator, or save it as a sound file")}">${icon("music")}${t("Music")}</button>` : ""}
+          </div>
+        </span>
       </div>
       ${kind === "scene" && critOf("scene", x) ? `<div class="kb-critlist" title="${t("Detailed rating")}">${critOf("scene", x).map((c) => `<span class="kb-critchip"><b>${esc(t(c.name))}</b><i style="--v:${c.score * 20}%"></i><em>${c.score}</em></span>`).join("")}</div>` : ""}
       ${kind === "scene" ? `<p class="kb-plc-meta">${x.play_count ? t("Watched {what}, last {when}", { what: plural(x.play_count, "time", "times"), when: fmtAgo(x.last_played_at) }) : t("Never watched to the end")}</p>` : ""}
@@ -124,26 +153,10 @@ export function placardHtml(kind, x) {
               .join("")}<button type="button" class="kb-plc-perf kb-plc-perfadd" data-perfadd title="${t("Add a performer")}">${icon("plus")}${(x.performers || []).length ? "" : `<span>${t("Performer")}</span>`}</button><div class="kb-tagpick kb-plc-perfpick" data-perfpick hidden></div></div>${(x.performers || []).length ? `<p class="kb-hint kb-plc-holdhint">${t("Hold a performer to remove them.")}</p>` : ""}`
           : ""
       }
-      ${tags.length ? `<div class="kb-chips kb-plc-tags">${tags.map((tg) => `<a class="kb-chip" href="#/tag/${tg.id}">${esc(tg.name)}</a>`).join("")}</div>` : ""}
+      ${tagsHtml(tags)}
       ${textBox(x.details, "kb-plc-text")}
+      ${x.details ? `<button type="button" class="kb-plc-moretext" data-moretext aria-expanded="false" hidden><span>… ${t("Show more")}</span><span>${t("Show less")}</span></button>` : ""}
       ${kind === "image" && x.galleries && x.galleries.length ? `<p class="kb-plc-meta">${t("From")} ${x.galleries.map((g) => `<a href="#/gallery/${g.id}">${esc(g.title || ((g.folder && g.folder.path) || ((g.files || [])[0] || {}).path || "").split(/[\\/]/).filter(Boolean).pop() || t("Gallery {id}", { id: g.id }))}</a>`).join(t(", "))}</p>` : ""}
-      <div class="kb-plc-row">
-        <button class="kb-plc-btn" data-edit>${icon("edit")}${t("Edit")}</button>
-        <button class="kb-plc-btn" data-queue>${icon("queue")}${t("Queue")}</button>
-        <button class="kb-plc-btn is-danger" data-delete title="${t("Delete this item (asks first)")}">${icon("close")}${t("Delete")}</button>
-        ${folder ? `<button class="kb-plc-btn" data-folder title="${esc(folder)}">${icon("folder")}${t("Folder")}</button>` : ""}
-        ${info.path ? `<button class="kb-plc-btn" data-reveal title="${t("Show the file in Explorer / Finder on the computer Stash runs on (if that isn't this one, the path is copied)")}">${icon("folder")}${t("Show file")}</button>` : ""}
-        ${kind === "scene" ? `<button class="kb-plc-btn" data-extplay title="${t("Play this scene in an external player (mpv, VLC …) – for formats the browser can't play")}">${icon("tv")}${t("External player")}</button>` : ""}
-        ${kind === "scene" ? `<button class="kb-plc-btn" data-cover title="${t("Use the frame you're looking at as the scene's cover")}">${icon("image")}${t("Cover")}</button>` : ""}
-        ${kind === "scene" ? `<button class="kb-plc-btn" data-funscript title="${esc(x.interactive ? t("This scene has a funscript – choose another one to replace it") : t("Give this scene a funscript (for The Handy) – it's put next to the video"))}">${icon("plug")}${x.interactive ? t("Funscript ✓") : t("Funscript")}</button>` : ""}
-        ${kind === "scene" ? `<button class="kb-plc-btn" data-cut title="${t("Cut parts out of this video and save them as new videos")}">${icon("scissors")}${t("Cut clips")}</button>` : ""}
-        ${kind === "scene" ? `<button class="kb-plc-btn" data-vedit title="${t("Shorten this video or crop its picture – the file is replaced by the result")}">${icon("crop")}${t("Crop / edit")}</button>` : ""}
-        ${kind === "scene" ? `<button class="kb-plc-btn" data-gif title="${t("Make an animated GIF of a part of this video")}">${icon("film")}${t("GIF")}</button>` : ""}
-        ${kind === "scene" ? `<button class="kb-plc-btn" data-wlink title="${t("Make a public link to this video that anybody can open in a web browser")}">${icon("share")}${t("Watch link")}</button>` : ""}
-        ${kind === "scene" && needsPhash(x) ? `<button class="kb-plc-btn" data-phash title="${t("This file has no phash yet – StashDB can't find or check it by its picture. Make one now (a task, a few seconds to a minute).")}">${icon("bolt")}${t("Generate pHash")}</button>` : ""}
-        ${kind === "scene" ? `<button class="kb-plc-btn" data-draft title="${t("Send this scene to StashDB as a draft – you check and submit it on the site")}">${icon("plus")}${t("To StashDB")}</button>` : ""}
-        ${kind === "scene" && app.pmvPlugin !== null ? `<button class="kb-plc-btn" data-music title="${t("Use the music in the PMV Generator, or save it as a sound file")}">${icon("music")}${t("Music")}</button>` : ""}
-      </div>
       ${info.path ? `<p class="kb-plc-path">${esc(info.path)}</p>` : ""}
     </div>`;
 }
@@ -231,9 +244,74 @@ function bindPerfCards(host, getItem) {
   host.addEventListener("focusout", leave);
 }
 
+// "Show more" only where the description really is cut off – known once it has a size (the panel may be closed at first)
+function watchText(host) {
+  if (!window.ResizeObserver) return;
+  const fit = new ResizeObserver((list) =>
+    list.forEach(({ target }) => {
+      const b = target.parentNode && target.parentNode.querySelector("[data-moretext]");
+      if (b && !target.classList.contains("is-open") && target.clientHeight) b.hidden = target.scrollHeight <= target.clientHeight + 1;
+    })
+  );
+  let seen = null;
+  const look = () => {
+    const el = host.querySelector(".kb-plc-text");
+    if (el === seen) return;
+    fit.disconnect();
+    seen = el;
+    if (el) fit.observe(el);
+  };
+  new MutationObserver(look).observe(host, { childList: true, subtree: true });
+  look();
+}
+
+// The ⋮ menu: closes on a click elsewhere, on Esc (which then doesn't close the player) and once an action is picked
+function bindMoreMenu(host) {
+  let close = null;
+  const open = (btn, menu) => {
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    const away = (e) => !btn.parentNode.contains(e.target) && close();
+    const esc_ = (e) => {
+      if (e.key !== "Escape" || !menu.isConnected) return;
+      e.stopPropagation();
+      e.preventDefault();
+      close();
+    };
+    document.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc_, true);
+    close = () => {
+      menu.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc_, true);
+      close = null;
+    };
+  };
+  host.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-plcmore]");
+    if (btn) {
+      const menu = btn.parentNode.querySelector("[data-plcmenu]");
+      const wasOpen = !menu.hidden;
+      close && close();
+      if (!wasOpen) open(btn, menu);
+    } else if (e.target.closest("[data-plcmenu] button")) close && close();
+  });
+}
+
 // Binds the buttons; refresh() reloads the details and redraws the placard.
 export function bindPlacard(host, kind, getItem, { refresh, onDeleted, goFolder, music, cover, funscript, position, cut, gif, vedit, wlink, onO }) {
   bindPerfCards(host, getItem);
+  bindMoreMenu(host);
+  watchText(host);
+  host.addEventListener("click", (e) => {
+    const tags = e.target.closest("[data-moretags]");
+    const text = e.target.closest("[data-moretext]");
+    const b = tags || text;
+    if (!b) return;
+    const box = tags ? b.parentNode : b.parentNode.querySelector(".kb-plc-text");
+    b.setAttribute("aria-expanded", box.classList.toggle("is-open"));
+  });
   // Taking a performer off: always asks first. On touch screens the × is hidden (too easy to hit) – hold the card instead
   async function removePerf(id) {
     const x = getItem();
@@ -294,9 +372,10 @@ export function bindPlacard(host, kind, getItem, { refresh, onDeleted, goFolder,
       const r = ratingClick(e, x.rating100);
       if (r !== undefined) return rate(r);
       const ext = e.target.closest("[data-extplay]");
+      const more = host.querySelector("[data-plcmore]");
       if (ext) {
         const { openPlayerMenu } = await import("../extplayer.js");
-        return openPlayerMenu(ext, x, position);
+        return openPlayerMenu(more || ext, x, position);
       }
       if (e.target.closest("[data-advrate]")) {
         const { openAdvRating } = await import("../advrating.js");
@@ -359,7 +438,7 @@ export function bindPlacard(host, kind, getItem, { refresh, onDeleted, goFolder,
       if (e.target.closest("[data-wlink]")) return wlink && wlink();
       const ph = e.target.closest("[data-phash]");
       if (ph) return void generatePhash(x.id, ph);
-      if (e.target.closest("[data-draft]")) return void (await import("./boxdraft.js")).sendDraft("scene", x.id, e.target.closest("[data-draft]"));
+      if (e.target.closest("[data-draft]")) return void (await import("./boxdraft.js")).sendDraft("scene", x.id, host.querySelector("[data-plcmore]"));
       if (e.target.closest("[data-music]")) return music && music();
       if (e.target.closest("[data-cover]")) return cover && cover();
       if (e.target.closest("[data-funscript]")) return funscript && funscript();

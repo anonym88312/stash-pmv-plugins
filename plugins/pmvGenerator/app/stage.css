@@ -248,7 +248,22 @@ html.kb-glass .kb-plc-btn.is-on { border-color: color-mix(in srgb, var(--pink) 7
 html.kb-glass .kb-side .kb-stars button:not(.is-on):not(.is-part):not(.is-hov) { color: color-mix(in srgb, var(--text) 32%, transparent); }
 html.kb-glass .kb-plc-btn.is-danger:hover { background: rgba(210, 44, 74, .22); border-color: rgba(255, 107, 131, .6); }
 .kb-plc-btn:not(.is-on) .kb-dotmini { background: var(--faint); }
-.kb-plc-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+/* the actions that are not needed all the time, behind ⋮ */
+.kb-plc-more { position: relative; display: inline-flex; margin-left: auto; }
+.kb-plc-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: flex; flex-direction: column; width: max-content; min-width: 200px; padding: 6px; border: 1px solid var(--bg-3); border-radius: 6px; background: var(--base); box-shadow: 0 12px 30px rgba(0, 0, 0, .5); }
+.kb-plc-menu[hidden] { display: none; }
+.kb-plc-menu .kb-plc-btn, html.kb-glass .kb-plc-menu .kb-plc-btn { justify-content: flex-start; border-color: transparent; border-radius: 4px; background: transparent; }
+.kb-plc-menu .kb-plc-btn:hover, html.kb-glass .kb-plc-menu .kb-plc-btn:not(.is-static):hover { background: var(--bg-3); }
+.kb-plc-menu .kb-plc-btn.is-danger:hover, html.kb-glass .kb-plc-menu .kb-plc-btn.is-danger:hover { color: #ff6b83; background: rgba(210, 44, 74, .18); }
+html.kb-glass .kb-plc-menu { border-color: var(--glass-edge); border-radius: 18px; background: var(--glass-shine), color-mix(in srgb, var(--base) 92%, transparent); box-shadow: var(--glass-shadow); }
+/* long tag lists and descriptions are cut off until asked for */
+.kb-plc-tags:not(.is-open) .is-extra { display: none; }
+.kb-plc-moretags { border: 0; cursor: pointer; }
+.kb-plc-tags:not(.is-open) .kb-plc-moretags span + span, .kb-plc-tags.is-open .kb-plc-moretags span:first-child { display: none; }
+.kb-plc-text:not(.is-open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.kb-plc-moretext { margin-top: 4px; padding: 0; border: 0; color: var(--pink); font: 600 13px/1.4 var(--f-label); background: none; cursor: pointer; }
+.kb-plc-moretext[hidden] { display: none; }
+.kb-plc-moretext[aria-expanded="false"] span + span, .kb-plc-moretext[aria-expanded="true"] span:first-child { display: none; }
 .kb-plc-tags { margin-top: 12px; }
 .kb-plc-path { margin: 18px 0 0; color: var(--faint); font: 400 12px/1.4 var(--f-label); overflow-wrap: anywhere; }
 
