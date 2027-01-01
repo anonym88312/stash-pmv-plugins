@@ -1,6 +1,6 @@
 # Devcontainer
 
-A ready-made workspace for these plugins. It contains a test Stash with sample videos, automatic tests, a screenshot tool and Claude Code. Your own Stash is not touched.
+A ready-made workspace for these plugins. It contains a test Stash with sample videos, automatic tests, a screenshot tool, Claude Code and the GitHub CLI. Your own Stash is not touched.
 
 ## Start
 
@@ -9,7 +9,8 @@ You need [Docker](https://docs.docker.com/get-docker/) and [VS Code](https://cod
 1. Open this repo in VS Code.
 2. Press `F1` and choose **Dev Containers: Reopen in Container**. The first time takes several minutes.
 3. Open a terminal in VS Code and run `dev test`. Every line should say `ok`.
-4. To use Claude, run `dev login` once, then `claude`.
+4. To use Claude, run `dev login claude` once, then `claude`.
+5. To push and open pull requests, run `dev login github` once. It shows a code to enter in your browser.
 
 <details>
 <summary>Without VS Code</summary>
@@ -49,7 +50,7 @@ How to write commits and pull requests is in [CLAUDE.md](../CLAUDE.md). It is fo
 | `dev reset` | Make a new sample library (a few minutes) |
 | `dev logs` | Show what Stash is doing |
 | `dev serve` | Offer the plugins to your real Stash, see below |
-| `dev login` | Sign Claude in, with your browser or an API key |
+| `dev login` | Sign in to Claude (`claude`) or GitHub (`github`) |
 | `dev help` | Show everything else |
 
 ## Screenshots
@@ -81,6 +82,8 @@ The test Stash in your own browser is always online, and nothing is blurred ther
 3. Install the plugins you want. If you already have them from the normal source, uninstall those first.
 4. After another change, stop `dev serve` with `Ctrl+C`, run it again, and use **Check for Updates** in Stash.
 
+The plugins served this way have the commit in their version, such as `3.1.0+abc1234` (plus the time if something isn't committed yet). The versions in the repo don't change.
+
 To go back, uninstall them and install from the normal source again. This is unfinished code: back up your Stash database first (**Settings → Tasks → Backup**).
 
 While `dev serve` runs, other computers in your network can download the plugins from it. Your test Stash stays private.
@@ -93,11 +96,12 @@ While `dev serve` runs, other computers in your network can download the plugins
 | Port 9998 or 9997 is already in use | Set `STASH_DEV_PORT` (9998) or `STASH_DEV_SERVE_PORT` (9997) to another number on your computer, then rebuild the container |
 | You still see the old version of a page | Open the browser's developer tools (`F12`), tick **Disable cache** under Network, and reload |
 | Stash doesn't answer | Run `dev stop`, then `dev start`. `dev logs` shows the reason |
-| Tools are missing or old | Press `F1` and choose **Dev Containers: Rebuild Container**. Your Claude login stays |
+| Tools are missing or old | Press `F1` and choose **Dev Containers: Rebuild Container**. Your Claude and GitHub logins stay |
 | Git doesn't work in the container | You opened a git worktree. Use a normal clone |
 
 ## Good to know
 
 - Don't install or update these four plugins inside the test Stash. That overwrites the files you are working on.
 - GPU encoding, casting, and phone upload or sharing over your network can't be tested here.
-- Claude can change files in this repo and use the internet. Its login is kept outside the repo.
+- Claude can change files in this repo and use the internet. The logins are kept outside the repo.
+- After `dev login github`, everything in the container, Claude included, can act as you on GitHub: push to your repos, open pull requests and comment. `gh auth logout` ends that.

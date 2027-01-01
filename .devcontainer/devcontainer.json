@@ -18,8 +18,11 @@
     // but nothing answers unless "dev serve" is running.
     "--publish=${localEnv:STASH_DEV_SERVE_PORT:9997}:9997"
   ],
-  // Claude's login and settings: kept when the container is rebuilt, never in the repo
-  "mounts": ["source=claude-config-${devcontainerId},target=/home/vscode/.claude,type=volume"],
+  // Claude's and GitHub's logins and settings: kept when the container is rebuilt, never in the repo
+  "mounts": [
+    "source=claude-config-${devcontainerId},target=/home/vscode/.claude,type=volume",
+    "source=gh-config-${devcontainerId},target=/home/vscode/.config/gh,type=volume"
+  ],
   "containerEnv": {
     "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
     "STASH_DEV_PORT": "${localEnv:STASH_DEV_PORT:9998}",

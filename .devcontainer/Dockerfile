@@ -9,7 +9,7 @@ ARG PLAYWRIGHT_VERSION=1.66.1
 # python-is-python3: the plugins' backends are started as "python"
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python-is-python3 python3-numpy \
-      ffmpeg chromium nodejs npm \
+      ffmpeg chromium nodejs npm gh \
       fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
@@ -26,5 +26,6 @@ RUN case "$(dpkg --print-architecture)" in \
 RUN npm install -g "playwright-core@$PLAYWRIGHT_VERSION"
 ENV NODE_PATH=/usr/local/lib/node_modules
 
-# Created here so that the Claude volume belongs to this user
-RUN install -d -o vscode -g vscode -m 700 /home/vscode/.claude
+# Created here so that the login volumes belong to this user
+RUN install -d -o vscode -g vscode /home/vscode/.config \
+    && install -d -o vscode -g vscode -m 700 /home/vscode/.claude /home/vscode/.config/gh

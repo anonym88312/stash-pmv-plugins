@@ -13,7 +13,7 @@ LOG="$STASH_DEV_DATA/stash.log"
 
 help() {
   cat <<'EOF'
-dev login                 sign Claude in (browser or API key)
+dev login [claude|github] sign in to Claude (browser or API key) or GitHub
 dev start | stop | logs   control Stash (the first start makes the sample library)
 dev reload                reload the plugins after changing a .yml file
 dev reset                 delete the sample library and make it again
@@ -73,7 +73,12 @@ set_key_helper() {
   printf '%s\n' "$new" >"$file"
 }
 
-login() {
+login_github() {
+  gh auth login --hostname github.com --git-protocol https --web
+  gh auth setup-git
+}
+
+login_claude() {
   [ -z "${ANTHROPIC_API_KEY:-}" ] || echo "Note: ANTHROPIC_API_KEY is set here and is used before any login made now."
   echo "How do you want to sign Claude in?"
   echo "  1) Browser (Claude subscription or Console account)"
@@ -98,9 +103,34 @@ login() {
   esac
 }
 
+login() {
+  local what="${1:-}"
+  if [ -z "$what" ]; then
+    echo "What do you want to sign in to?"
+    echo "  1) Claude"
+    echo "  2) GitHub (to push and open pull requests)"
+    read -rp "1 or 2: " what
+  fi
+  case "$what" in
+    1 | claude) login_claude ;;
+    2 | github) login_github ;;
+    *) echo "Please choose claude or github." >&2; exit 1 ;;
+  esac
+}
+
 serve() {
   local dir="$HERE/out/plugin-source" port="${STASH_DEV_SERVE_PORT:-9997}"
-  python "$WORKSPACE/tools/build.py" --out "$dir"
+  # Version "3.1.0+abc1234": Stash shows which commit is installed, and the browser doesn't keep the old files (the
+  # version is in their addresses). Built from a copy, the repo keeps its version numbers. With uncommitted changes
+  # the time is added, so two such builds differ too.
+  local tag copy
+  tag=$(git -C "$WORKSPACE" rev-parse --short HEAD)
+  [ -z "$(git -C "$WORKSPACE" status --porcelain -- plugins tools)" ] || tag="$tag.$(date +%H%M%S)"
+  copy=$(mktemp -d)
+  cp -r "$WORKSPACE/plugins" "$WORKSPACE/tools" "$copy/"
+  sed -i "s/^version:[[:space:]]*[^[:space:]]*/&+$tag/" "$copy"/plugins/*/*.yml
+  python "$copy/tools/build.py" --out "$dir"
+  rm -rf "$copy"
   # Stash offers an update when the date is newer. The build uses the last commit's date, which misses uncommitted changes.
   sed -i "s/^  date: .*/  date: \"$(date '+%F %T %z')\"/" "$dir/index.yml"
   cat <<EOF
@@ -118,11 +148,13 @@ EOF
 cmd="${1:-help}"
 [ $# -eq 0 ] || shift
 case "$cmd" in
-  login) login ;;
+  login) login "$@" ;;
   start)
     start
     echo "Stash is running. Open it in your browser: http://localhost:${STASH_DEV_PORT:-9998}"
-    logged_in || echo "Claude is not signed in yet. Run: dev login"
+    logged_in || echo "Claude is not signed in yet. Run: dev login claude"
+    # git's settings are new after a rebuild, the GitHub login is not
+    ! gh auth token >/dev/null 2>&1 || gh auth setup-git
     ;;
   stop) stop ;;
   logs) tail -n 100 -f "$LOG" ;;
