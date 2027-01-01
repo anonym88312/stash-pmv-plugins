@@ -185,7 +185,7 @@ export async function render(host, params, query = {}, route = {}) {
           </div>
         </div>
       </div>
-      <aside class="kb-side" data-side>${placardHtml("scene", x)}<div class="kb-upnext kb-markers" data-markers></div><div class="kb-upnext kb-queuebox" data-queuebox></div><div class="kb-upnext" data-upnext></div><div class="kb-upnext kb-similar" data-similar></div><div class="kb-upnext kb-xinfo" data-xinfo></div></aside>
+      <aside class="kb-side" data-side>${placardHtml("scene", x)}<div class="kb-upnext kb-markers" data-markers></div><div class="kb-upnext kb-queuebox" data-queuebox></div><div class="kb-upnext" data-upnext></div><div class="kb-upnext kb-similar" data-similar></div><div class="kb-upnext" data-tcbox></div><div class="kb-upnext kb-xinfo" data-xinfo></div></aside>
     </div>`;
 
   const stage = host.querySelector(".kb-stage");
@@ -1184,8 +1184,9 @@ export async function render(host, params, query = {}, route = {}) {
 
   // Sections in the info bar (queue, up next, similar): open by default, each one can be folded away
   // and stays that way
-  const secHtml = (key, title, body) =>
-    `<details class="kb-upsec" data-sec="${key}"${(prefs.closed || {})[key] ? "" : " open"}><summary><h3>${title}</h3></summary>${body}</details>`;
+  // (folded = until you open it the first time)
+  const secHtml = (key, title, body, folded = false) =>
+    `<details class="kb-upsec" data-sec="${key}"${((prefs.closed || {})[key] ?? folded) ? "" : " open"}><summary><h3>${title}</h3></summary>${body}</details>`;
   const thumbImg = (src) => (src ? `<img alt="" loading="lazy" src="${esc(src)}">` : "");
 
   // The queue: every entry, the current one marked; click plays from there, × removes it
@@ -1531,13 +1532,32 @@ export async function render(host, params, query = {}, route = {}) {
     infoSlots = mountSlots("scene.info", side.querySelector("[data-xinfo]"), slotCtx(), { wrap: true, reload: () => plc && plc.refresh && plc.refresh() });
   }
   mountInfo();
+  // Transcode: only looked up once the section is open
+  let tcPanelOff = null;
+  let tcPanelOffLeft = false; // (the player is gone: a panel that was still loading must not open)
+  function mountTranscode() {
+    if (tcPanelOff) tcPanelOff();
+    tcPanelOff = null;
+    const box = $("[data-tcbox]");
+    box.innerHTML = secHtml("transcode", t("Transcode"), "<div data-tcpanel></div>", true);
+    const sec = box.querySelector("details");
+    const fill = async () => {
+      if (!sec.open || tcPanelOff) return;
+      const { mountTranscodePanel } = await import("./transcodepanel.js");
+      if (sec.isConnected && sec.open && !tcPanelOff && !tcPanelOffLeft) tcPanelOff = mountTranscodePanel(sec.querySelector("[data-tcpanel]"), x.id);
+    };
+    sec.addEventListener("toggle", fill);
+    fill();
+  }
+  mountTranscode();
   // Buttons of extension plugins in the control bar (slot player.controls) – the player is built again for every scene, so they are too
   const ctrlSlots = mountSlots("player.controls", stage.querySelector("[data-xctrl]"), slotCtx());
   const plc = bindPlacard(side, "scene", () => x, {
     refresh: async () => {
       x = await getScene(x.id);
-      side.innerHTML = placardHtml("scene", x) + '<div class="kb-upnext kb-markers" data-markers></div><div class="kb-upnext kb-queuebox" data-queuebox></div><div class="kb-upnext" data-upnext></div><div class="kb-upnext kb-similar" data-similar></div><div class="kb-upnext kb-xinfo" data-xinfo></div>';
+      side.innerHTML = placardHtml("scene", x) + '<div class="kb-upnext kb-markers" data-markers></div><div class="kb-upnext kb-queuebox" data-queuebox></div><div class="kb-upnext" data-upnext></div><div class="kb-upnext kb-similar" data-similar></div><div class="kb-upnext" data-tcbox></div><div class="kb-upnext kb-xinfo" data-xinfo></div>';
       mountInfo();
+      mountTranscode();
       menuSlots && menuSlots.set({ item: x });
       ctrlSlots.set({ item: x, scene: x });
       paintMarkers();
@@ -2211,6 +2231,8 @@ export async function render(host, params, query = {}, route = {}) {
     if (infoSlots) infoSlots.destroy();
     if (menuSlots) menuSlots.destroy();
     ctrlSlots.destroy();
+    tcPanelOffLeft = true;
+    if (tcPanelOff) tcPanelOff();
     document.removeEventListener("keydown", onKey);
     clearInterval(loopT);
     window.removeEventListener("stash:queue-changed", onQueue);

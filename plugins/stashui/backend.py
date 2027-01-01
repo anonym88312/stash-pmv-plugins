@@ -102,6 +102,8 @@ Called through Stash's `runPluginOperation` (interface: raw):
       phone_start:  {"mode": "phone_start", "root": "<a library folder>", "name": "Phone uploads"}
                     (the upload folder is <root>/<name>; name may be a path below root) → like phone_status
       phone_stop:   {"mode": "phone_stop"} → {"running": false}
+
+* modes "tc_…": Stash's transcodes (what needs one, making, following and deleting them) – see transcodes.py.
 """
 
 import base64
@@ -3280,6 +3282,10 @@ def main():
             out = share_stop(Stash(data.get("server_connection")), args, data.get("server_connection"))
         elif mode == "share_accept":
             out = share_accept(Stash(data.get("server_connection")), args, data.get("server_connection"))
+        elif mode.startswith("tc_"):
+            import transcodes
+
+            out = transcodes.run(mode, Stash(data.get("server_connection")), args, data.get("server_connection"))
         else:
             raise ValueError(f"unknown mode: {mode or '(empty)'}")
     except Exception as e:

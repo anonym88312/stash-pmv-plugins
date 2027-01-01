@@ -35,6 +35,7 @@ export const NAV = [
   ] },
   { group: "Manage", items: [
     { href: "tasks", label: "Tasks", icon: "tasks", match: /^tasks/, count: "jobs" },
+    { href: "transcodes", label: "Transcodes", icon: "film", match: /^transcodes/ },
     { href: "stats", label: "Statistics", icon: "chart", match: /^stats/ },
     { action: "log", label: "Log", icon: "logs" },
     { href: "duplicates", label: "Duplicates", icon: "copies", match: /^duplicates/ },

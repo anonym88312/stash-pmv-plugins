@@ -1,0 +1,1130 @@
+/* Transcodes: the page (views/transcodes.js) and the section in the player's info bar (views/transcodepanel.js) */
+
+.tc-root {
+  --tc-accent: var(--pink);
+  --tc-ok: var(--ok, #6fcf97);
+  --tc-warn: #e8a33d;
+  --tc-danger: var(--danger);
+  --tc-line: var(--bg-3);
+  --tc-fill: rgba(128, 128, 128, 0.1);
+  --tc-fill-2: rgba(128, 128, 128, 0.18);
+  --tc-page: var(--bg);
+  --tc-text: var(--text);
+  --tc-surface: color-mix(in srgb, var(--tc-page) 90%, var(--tc-text) 10%);
+  --tc-remux: #3b9ae1;
+  --tc-audio: #e8a33d;
+  --tc-encode: #b46ae6;
+}
+
+.tc {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0.5rem 0 5rem;
+  font-size: 14px;
+}
+
+.tc h2,
+.tc h3,
+.tc p {
+  margin: 0;
+}
+
+.tc code {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.tc-dim {
+  opacity: 0.65;
+}
+
+.tc-err {
+  color: var(--tc-danger);
+}
+
+.tc-icon {
+  flex: none;
+  vertical-align: -0.2em;
+}
+
+/* header */
+
+.tc-head-side {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tc-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--tc-fill-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* buttons and fields */
+
+.tc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 6px;
+  background: var(--tc-fill);
+  color: inherit;
+  font: inherit;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.tc-btn:hover:not(:disabled) {
+  background: var(--tc-fill-2);
+}
+
+.tc-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tc-btn-small {
+  padding: 0.15rem 0.55rem;
+  font-size: 12.5px;
+}
+
+.tc-btn-icon {
+  padding: 0.35rem 0.5rem;
+}
+
+.tc-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.tc-btn-primary {
+  border-color: var(--tc-accent);
+  background: var(--tc-accent);
+  color: #fff;
+}
+
+.tc-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tc-accent) 85%, #fff);
+}
+
+.tc-btn-danger {
+  border-color: color-mix(in srgb, var(--tc-danger) 60%, transparent);
+  color: var(--tc-danger);
+}
+
+.tc-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tc-danger) 18%, transparent);
+}
+
+.tc-linkbtn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.9rem;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tc-linkbtn:hover {
+  background: var(--tc-fill);
+}
+
+.tc select,
+.tc input[type="search"],
+.tc input[type="number"] {
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 6px;
+  background: var(--tc-fill);
+  color: inherit;
+  font: inherit;
+}
+
+.tc select option {
+  background: var(--tc-surface);
+  color: var(--tc-text);
+}
+
+.tc input:focus-visible,
+.tc select:focus-visible,
+.tc .tc-btn:focus-visible,
+.tc .tc-tab:focus-visible {
+  outline: 2px solid var(--tc-accent);
+  outline-offset: 1px;
+}
+
+.tc-seg {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--tc-line);
+  border-radius: 6px;
+}
+
+.tc-seg button {
+  padding: 0.3rem 0.75rem;
+  border: 0;
+  border-right: 1px solid var(--tc-line);
+  background: var(--tc-fill);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tc-seg button:last-child {
+  border-right: 0;
+}
+
+.tc-seg button.is-on {
+  background: var(--tc-accent);
+  color: #fff;
+}
+
+.tc-search {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: 0.4rem;
+  padding-left: 0.5rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 6px;
+  background: var(--tc-fill);
+}
+
+.tc-search input[type="search"] {
+  flex: 1;
+  border: 0;
+  background: transparent;
+}
+
+.tc-switch,
+.tc-check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  cursor: pointer;
+}
+
+.tc-check small {
+  display: block;
+}
+
+/* tabs */
+
+.tc-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--tc-line);
+}
+
+.tc-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.tc-tab:hover {
+  opacity: 1;
+}
+
+.tc-tab.is-on {
+  border-bottom-color: var(--tc-accent);
+  opacity: 1;
+}
+
+.tc-count {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--tc-fill-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tc-count-live {
+  background: color-mix(in srgb, var(--tc-ok) 30%, transparent);
+  animation: tc-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes tc-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.tc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+/* notices, empty states */
+
+.tc-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 8px;
+  background: var(--tc-fill);
+}
+
+.tc-notice > div {
+  flex: 1;
+}
+
+.tc-notice-error {
+  border-color: color-mix(in srgb, var(--tc-danger) 55%, transparent);
+  background: color-mix(in srgb, var(--tc-danger) 12%, transparent);
+}
+
+.tc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 3rem 1rem;
+  border: 1px dashed var(--tc-line);
+  border-radius: 10px;
+  text-align: center;
+}
+
+.tc-empty .tc-bar {
+  width: min(24rem, 100%);
+}
+
+.tc-big .tc-icon {
+  width: 40px;
+  height: 40px;
+  opacity: 0.5;
+}
+
+.tc-ok-big {
+  color: var(--tc-ok);
+  font-size: 1.1rem;
+}
+
+/* cards */
+
+.tc-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem;
+}
+
+.tc-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 10px;
+  background: var(--tc-fill);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.tc-card {
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+button.tc-card:hover {
+  background: var(--tc-fill-2);
+}
+
+.tc-card.is-on {
+  border-color: var(--tc-accent);
+}
+
+.tc-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  opacity: 0.75;
+  font-size: 13px;
+}
+
+.tc-card strong {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.tc-card .tc-bar,
+.tc-card .tc-stack {
+  width: 100%;
+  margin-top: 0.35rem;
+}
+
+.tc-card-needs strong {
+  color: var(--tc-warn);
+}
+
+.tc-card-done strong {
+  color: var(--tc-ok);
+}
+
+.tc-stack {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  gap: 2px;
+}
+
+.tc-stack i {
+  display: block;
+  background: var(--c);
+}
+
+/* the three kinds of work */
+
+.tc-m-remux {
+  --c: var(--tc-remux);
+}
+
+.tc-m-audio {
+  --c: var(--tc-audio);
+}
+
+.tc-m-encode {
+  --c: var(--tc-encode);
+}
+
+.tc-m-ok {
+  --c: var(--tc-ok);
+}
+
+.tc-m-queued {
+  --c: #8a8f98;
+}
+
+.tc-reasons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0.75rem;
+}
+
+.tc-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--tc-line);
+  border-top: 3px solid var(--c);
+  border-radius: 10px;
+  background: var(--tc-fill);
+}
+
+.tc-reason.is-on {
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+  border-color: var(--c);
+}
+
+.tc-reason.is-empty {
+  opacity: 0.55;
+}
+
+.tc-reason-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tc-reason-head strong {
+  font-size: 1.5rem;
+}
+
+.tc-reason p {
+  font-size: 12.5px;
+}
+
+.tc-reason-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: auto;
+  font-size: 12.5px;
+}
+
+.tc-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--c, gray) 50%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c, gray) 20%, transparent);
+  color: color-mix(in srgb, var(--c, currentColor) 65%, var(--tc-text));
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* toolbar and table */
+
+.tc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.65rem;
+}
+
+.tc-spacer {
+  flex: 1;
+}
+
+.tc-tablewrap {
+  overflow-x: auto;
+  border: 1px solid var(--tc-line);
+  border-radius: 10px;
+}
+
+.tc-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tc-table th,
+.tc-table td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--tc-line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.tc-table th {
+  background: var(--tc-fill);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tc-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.tc-table tbody tr:hover {
+  background: var(--tc-fill);
+}
+
+.tc-table tr.is-sel {
+  background: color-mix(in srgb, var(--tc-accent) 14%, transparent);
+}
+
+.tc-table tr.is-done .tc-title {
+  opacity: 0.8;
+}
+
+.tc-num {
+  text-align: right !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-c-check {
+  width: 2rem;
+}
+
+.tc-c-title {
+  max-width: 28rem;
+  min-width: 12rem;
+}
+
+.tc-c-tc {
+  min-width: 7rem;
+}
+
+.tc-c-act {
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+.tc-title {
+  display: block;
+  overflow: hidden;
+  color: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-title:hover {
+  color: var(--tc-accent);
+}
+
+.tc-path {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-live {
+  color: var(--tc-ok);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tc-tablefoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* progress bars */
+
+.tc-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--tc-fill-2);
+}
+
+.tc-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--tc-accent);
+  transition: width 0.9s linear;
+}
+
+.tc-bar-thin {
+  height: 4px;
+  margin-top: 3px;
+}
+
+.tc-bar.is-danger i {
+  background: var(--tc-danger);
+}
+
+.tc-bar.is-paused i {
+  background: repeating-linear-gradient(135deg, var(--tc-warn) 0 8px, color-mix(in srgb, var(--tc-warn) 55%, transparent) 8px 16px);
+}
+
+/* selection bar */
+
+.tc-selbar {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  z-index: 1030;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 12px;
+  background: var(--tc-surface);
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.4);
+  transform: translateX(-50%);
+}
+
+/* activity */
+
+.tc-h {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.5rem !important;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.tc-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 12px;
+  background: var(--tc-fill);
+}
+
+.tc-hero.tc-state-running:not(.is-paused) {
+  border-color: color-mix(in srgb, var(--tc-ok) 50%, transparent);
+}
+
+.tc-hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.tc-hero-title {
+  margin: 0 0.4rem 0 0.5rem;
+  font-size: 1.2rem;
+}
+
+.tc-hero-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.tc-hero .tc-bar {
+  height: 12px;
+}
+
+.tc-hero-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.tc-hero-line strong {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.tc-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.tc-stats dt {
+  opacity: 0.65;
+  font-size: 12px;
+}
+
+.tc-stats dd {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.tc-s-running {
+  --c: var(--tc-ok);
+}
+
+.tc-s-paused {
+  --c: var(--tc-warn);
+}
+
+.tc-s-done {
+  --c: var(--tc-remux);
+}
+
+.tc-s-queued {
+  --c: #8a8f98;
+}
+
+.tc-s-stopped,
+.tc-s-failed {
+  --c: var(--tc-danger);
+}
+
+.tc-runs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 0.75rem;
+}
+
+.tc-run {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 10px;
+  background: var(--tc-fill);
+}
+
+.tc-run header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.tc-run header .tc-title {
+  min-width: 0;
+}
+
+.tc-run-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  font-size: 12.5px;
+}
+
+.tc-run-line strong {
+  font-size: 1rem;
+}
+
+.tc-run-line .tc-btn {
+  margin-left: auto;
+}
+
+.tc-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  border: 1px solid var(--tc-line);
+  border-radius: 10px;
+  list-style: none;
+}
+
+.tc-list > li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem 0.9rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--tc-line);
+}
+
+.tc-list > li:last-child {
+  border-bottom: 0;
+}
+
+.tc-list > li .tc-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.tc-list > li .tc-btn {
+  margin-left: auto;
+}
+
+.tc-fails > li {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.tc-errtext {
+  font-size: 12.5px;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.tc-sizes b {
+  font-weight: 600;
+}
+
+.tc-history > li {
+  padding: 0;
+}
+
+.tc-history > li.is-current {
+  background: var(--tc-fill);
+}
+
+/* dialogs */
+
+.tc-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4vh 1rem;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.tc-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  width: min(42rem, 100%);
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 12px;
+  background: var(--tc-surface);
+  color: var(--tc-text);
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
+}
+
+.tc-dialog h3 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.tc-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.tc-plan {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.tc-plan-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--tc-line);
+  border-left: 3px solid var(--c);
+  border-radius: 8px;
+  background: var(--tc-fill);
+}
+
+.tc-plan-tile strong {
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+
+.tc-plan-tile.is-empty {
+  opacity: 0.45;
+}
+
+.tc-plan-total {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.tc-warn {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--tc-warn) 55%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tc-warn) 14%, transparent);
+}
+
+.tc-note {
+  margin-top: -0.4rem !important;
+  font-size: 12px;
+}
+
+.tc-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem 1rem;
+}
+
+.tc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.tc-field > span:first-child {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tc-field-wide {
+  grid-column: 1 / -1;
+}
+
+.tc-field small {
+  font-size: 12px;
+}
+
+.tc-field select,
+.tc-field input {
+  width: 100%;
+}
+
+.tc-adv {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 8px;
+}
+
+.tc-adv > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.tc-adv[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+.tc-adv .tc-check {
+  margin-top: 0.6rem;
+}
+
+/* The section in the player's info bar (views/transcodepanel.js) */
+.tc-x {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  font-size: 14px;
+}
+
+.tc-x p {
+  margin: 0;
+}
+
+.tc-x a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.tc-x-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tc-x-row > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tc-x-run {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.tc-x-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tc-x-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: 0.25rem;
+}
+
+.tc-x .tc-form {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.tc-x .tc-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+}
+
+.tc-x .tc-seg button {
+  border: 0;
+}
+
+.tc-x .tc-field select,
+.tc-x .tc-field input {
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--tc-line);
+  border-radius: 6px;
+  background: var(--tc-surface);
+  color: inherit;
+}
+
+.tc-x-foot {
+  justify-content: flex-start;
+}
+
+.tc-x-note {
+  font-size: 13px;
+}
+
+.tc-x-pagelink {
+  margin-left: 0.5rem;
+  font-size: 13px;
+}
+
+.tc-x .tc-btn-small {
+  text-decoration: none;
+}
+
+.tc-bar.is-busy i {
+  width: 30% !important;
+  animation: tc-busy 1.4s ease-in-out infinite;
+}
+
+@keyframes tc-busy {
+  0% {
+    margin-left: 0;
+  }
+  50% {
+    margin-left: 70%;
+  }
+  100% {
+    margin-left: 0;
+  }
+}
+
+.tc-panel {
+  padding: 0.5rem 0;
+}
+
+@media (max-width: 760px) {
+  .tc-table th:nth-child(4),
+  .tc-table td:nth-child(4),
+  .tc-table th:nth-child(5),
+  .tc-table td:nth-child(5),
+  .tc-table th:nth-child(6),
+  .tc-table td:nth-child(6) {
+    display: none;
+  }
+
+  .tc-form {
+    grid-template-columns: 1fr;
+  }
+
+  .tc-plan {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-bar i,
+  .tc-bar.is-busy i,
+  .tc-count-live {
+    transition: none;
+    animation: none;
+  }
+}

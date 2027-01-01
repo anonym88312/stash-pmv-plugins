@@ -16,6 +16,11 @@ exec:
   - python
   - "{pluginDir}/backend.py"
 interface: raw
+tasks:
+  - name: Transcode scenes that need it
+    description: Makes a transcode of every scene a browser can't play as it is (by codec and container), with the default options. Scenes that have a transcode are skipped.
+    defaultArgs:
+      mode: tc_needed
 ui:
   javascript:
     - classic/classic.js

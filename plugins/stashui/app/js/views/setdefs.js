@@ -200,6 +200,9 @@ export const SECTIONS = [
   ] },
   { id: "playback", alias: "transcode transcoding hardware acceleration gpu ffprobe", group: "library", title: "Transcoding and FFmpeg", intro: "Playing videos the browser can't play directly, and the FFmpeg programs Stash uses.", items: [
     "general.maxStreamingTranscodeSize", "general.maxTranscodeSize", "general.transcodeHardwareAcceleration",
+    { k: "heading", title: "Transcodes", hint: "For the page Transcodes and the task “Transcode scenes that need it”." },
+    { k: "number", id: "tcMinFree", title: "Free space to keep (GB)", hint: "A run stops before the disk with Stash's generated files has less than this left.", src: P("tcMinFree", 5), min: 0, max: 10000 },
+    { k: "switch", id: "tcHevc", title: "The task leaves HEVC videos alone", hint: "Turn on when all your devices play HEVC. The Transcodes page has its own switch for each device.", src: P("tcHevc", false) },
     { k: "heading", title: "FFmpeg" },
     "general.ffmpegPath", "general.ffprobePath",
     { k: "block", id: "dlffmpeg", block: "dlffmpeg", title: "Download FFmpeg", hint: "Downloads FFmpeg into the configuration directory and clears the ffmpeg and ffprobe paths to resolve from the configuration directory." },
