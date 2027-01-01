@@ -19,6 +19,7 @@ import { tierBadge } from "../versusx.js";
 import { createVR, guessVR } from "../vr.js";
 import { createSlowmo, slowmoSupported } from "../slowmo.js";
 import { openMarkerEdit } from "../markeredit.js";
+import { openQuickMark, showMarking, lockedTag, unlockTag, loadQuickTags } from "./quickmark.js";
 import { generatePreviews } from "../genprev.js";
 import { fpsOf, stepFrame, snap, fmtExact, keyframesOf } from "../frames.js";
 import { loadSprites } from "../sprites.js";
@@ -1124,6 +1125,7 @@ export async function render(host, params, query = {}, route = {}) {
   const goesOn = () => !left && prefs.mode !== "one" && prefs.mode !== "stop" && !mini && !stage.classList.contains("is-editing");
   v.addEventListener("ended", () => {
     if (left) return;
+    endMark(); // (B still held at the end: the part ends with the video)
     flushActivity(true);
     if (goesOn()) next(1);
   });
@@ -1316,19 +1318,87 @@ export async function render(host, params, query = {}, route = {}) {
     box.insertAdjacentHTML("beforeend", `<div class="kb-omoments">${oSection()}</div>`);
     paintMarks();
   }
-  async function addMarker() {
-    const at = snap(v.currentTime, fps);
-    try {
-      const tag = await markerTag();
-      const d = await gql(`mutation($i: SceneMarkerCreateInput!) { sceneMarkerCreate(input: $i) { id title seconds primary_tag { id name } } }`, { i: { scene_id: x.id, seconds: at, primary_tag_id: tag, title: "" } });
-      x.scene_markers = [...(x.scene_markers || []), d.sceneMarkerCreate];
-      generatePreviews("marker", [d.sceneMarkerCreate.id], { quiet: true, sceneIds: [x.id] });
-      paintMarkers();
-      toast(t("Marker at {time}", { time: fmtDuration(at) }), "ok");
-    } catch (e) {
-      errorToast(e, "Marker");
-    }
+  // Saves at once (with the locked tag, if there is one); the bar over the video can then change the tag
+  let quick = null;
+  loadQuickTags();
+  function addMarker(at = snap(v.currentTime, fps), end = null) {
+    const sid = x.id;
+    const lock = lockedTag();
+    const create = async (tag) => {
+      const input = { scene_id: sid, seconds: at, primary_tag_id: tag, title: "" };
+      if (end != null) input.end_seconds = end;
+      return (await gql(`mutation($i: SceneMarkerCreateInput!) { sceneMarkerCreate(input: $i) { id title seconds end_seconds primary_tag { id name } tags { id name } } }`, { i: input })).sceneMarkerCreate;
+    };
+    const saved = (async () => {
+      try {
+        let m;
+        try {
+          m = await create(lock ? lock.id : await markerTag());
+        } catch (e) {
+          if (!lock) throw e;
+          m = await create(await markerTag()); // the locked tag may be gone – if this works, it was the tag
+          unlockTag();
+          toast(t("The locked tag couldn't be used – unlocked"), "error");
+        }
+        x.scene_markers = [...(x.scene_markers || []), m];
+        generatePreviews("marker", [m.id], { quiet: true, sceneIds: [sid] });
+        paintMarkers();
+        return m;
+      } catch (e) {
+        errorToast(e, "Marker");
+        bar.close();
+        return null;
+      }
+    })();
+    quick && quick.close();
+    const bar = openQuickMark({
+      host: $(".kb-screen"),
+      back: stage, // (gets the keyboard again after a click or search)
+      at,
+      end,
+      scene: sid,
+      marker: saved,
+      now: () => snap(v.currentTime, fps),
+      duration: () => v.duration,
+      onMoved: (m) => generatePreviews("marker", [m.id], { quiet: true, sceneIds: [sid] }),
+      onChange: (m) => {
+        x.scene_markers = (x.scene_markers || []).map((q) => (q.id === m.id ? Object.assign({}, q, m) : q));
+        paintMarkers();
+      },
+      say: (note) => flash(note),
+      onClose: () => quick === bar && (quick = null),
+    });
+    quick = bar;
   }
+
+  // B: a tap marks the moment, holding it while the video plays marks the part until you let go
+  const B_HOLD = 400; // ms
+  let bHeld = null; // { at, since, timer, hide }
+  function startMark() {
+    if (bHeld) return;
+    quick && quick.close();
+    const at = snap(v.currentTime, fps);
+    bHeld = { at, since: performance.now(), hide: null };
+    bHeld.timer = setTimeout(() => (bHeld.hide = showMarking($(".kb-screen"), at)), B_HOLD);
+  }
+  function dropMark() {
+    if (!bHeld) return null;
+    const h = bHeld;
+    bHeld = null;
+    clearTimeout(h.timer);
+    h.hide && h.hide();
+    return h;
+  }
+  function endMark() {
+    const h = dropMark();
+    if (!h) return;
+    const now = snap(v.currentTime, fps);
+    // (paused or jumped backwards meanwhile: there's no part to keep, only the moment)
+    addMarker(h.at, performance.now() - h.since >= B_HOLD && now > h.at + 0.2 ? now : null);
+  }
+  const onKeyUp = (e) => e.key.toLowerCase() === "b" && endMark();
+  document.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", endMark);
   $("[data-side]").addEventListener("change", (e) => {
     if (e.target.matches("[data-oshow]")) setOPrefs({ show: e.target.checked });
     else if (e.target.matches("[data-opos]")) setOPrefs({ pos: e.target.value });
@@ -2146,6 +2216,7 @@ export async function render(host, params, query = {}, route = {}) {
     if (e.ctrlKey || e.metaKey || e.altKey) return; // (the browser's own keys: Ctrl+R reloads, Ctrl+F searches …)
     if (e.target.closest && e.target.closest("input, textarea, select, .kb-drawer, .kb-dialog")) return;
     if (document.querySelector(".kb-drawer, .kb-dialog")) return;
+    if (quick && quick.key(e)) return e.preventDefault(), wake();
     const k = e.key.toLowerCase();
     if (!shown && ["arrowup", "arrowdown", "m"].includes(k)) return e.preventDefault(); // (still silent behind the scene before)
     let handled = true;
@@ -2161,7 +2232,7 @@ export async function render(host, params, query = {}, route = {}) {
     else if (k === "m") (v.muted = !v.muted), syncVol();
     else if (k === "f") fullscreen();
     else if (k === "x") toMini();
-    else if (k === "b") addMarker();
+    else if (k === "b") e.repeat || startMark();
     else if (k === "l") toggleLoop();
     else if (k === "t") (setRot(rot + (e.shiftKey ? -90 : 90)), paintMenu(), flash(rot ? "↻ " + rot + "°" : "↻ 0°"));
     else if (k === "e") host.querySelector("[data-edit]") && host.querySelector("[data-edit]").click(); // edit
@@ -2212,6 +2283,10 @@ export async function render(host, params, query = {}, route = {}) {
     if (menuSlots) menuSlots.destroy();
     ctrlSlots.destroy();
     document.removeEventListener("keydown", onKey);
+    document.removeEventListener("keyup", onKeyUp);
+    window.removeEventListener("blur", endMark);
+    dropMark();
+    quick && quick.close();
     clearInterval(loopT);
     window.removeEventListener("stash:queue-changed", onQueue);
     document.removeEventListener("fullscreenchange", onFsChange);

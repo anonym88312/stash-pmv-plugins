@@ -375,6 +375,29 @@ html.kb-glass .kb-plc-btn.is-danger:hover { background: rgba(210, 44, 74, .22); 
 .kb-seekflash { position: absolute; left: 50%; top: 50%; z-index: 4; padding: 8px 16px; border-radius: 999px; color: #fff; font: 700 18px/1 var(--f-label); background: rgba(0, 0, 0, .55); opacity: 0; transform: translate(-50%, -50%) scale(.9); pointer-events: none; transition: opacity .25s, transform .25s var(--ease); }
 .kb-seekflash.is-on { opacity: 1; transform: translate(-50%, -50%) scale(1); transition: none; }
 .kb-seekflash:empty { display: none; }
+/* B: the quick tag bar above the timeline (the look of the player's menu), and the note while B is held */
+.kb-qmark { position: absolute; left: 50%; bottom: 116px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); padding: 8px 10px; border: 1px solid var(--bg-3); border-radius: 6px; color: var(--text); font: 500 13.5px/1.2 var(--f-label); background: color-mix(in srgb, var(--base) 96%, transparent); box-shadow: 0 12px 30px rgba(0, 0, 0, .5); transform: translateX(-50%); }
+.kb-qmark-time { display: inline-flex; align-items: center; gap: 1px; }
+.kb-qmark-time b { min-width: 3.6em; color: var(--pink); text-align: center; font-variant-numeric: tabular-nums; }
+.kb-qmark-time button { display: inline-grid; place-items: center; height: 24px; padding: 0; border: 0; border-radius: 4px; color: var(--text-2); background: none; cursor: pointer; }
+.kb-qmark-time button:hover { color: var(--text); background: var(--bg-3); }
+.kb-qmark-step { width: 22px; }
+.kb-qmark-step .kb-ic { width: 14px; height: 14px; }
+.kb-qmark-time .kb-qmark-here { margin-left: 4px; padding: 0 7px; font: 600 12px/1 var(--f-label); background: var(--bg-2); }
+.kb-qmark [data-tags] { display: contents; }
+.kb-qmark .kb-chip { cursor: pointer; }
+.kb-qmark > span.kb-chip { cursor: default; }
+.kb-qmark .kb-chip .kb-ic { width: 13px; height: 13px; }
+.kb-qmark-tag { display: inline-flex; gap: 1px; }
+.kb-qmark-tag [data-lock] { padding: 0 7px; box-shadow: none; }
+.kb-qmark > .kb-btn { height: 28px; padding: 0 10px; font-size: 13px; }
+.kb-qmark kbd { font: 700 11px/1 var(--f-label); color: var(--faint); }
+/* (the search sits above the chips and its list opens upwards: there is no room below) */
+.kb-qmark .kb-tagpick { position: relative; order: -1; flex-basis: 100%; }
+.kb-qmark .kb-tagpick[hidden] { display: none; }
+.kb-qmark .kb-sugg { top: auto; bottom: calc(100% + 4px); max-height: 220px; }
+html.kb-glass .kb-qmark { border-color: var(--glass-edge); border-radius: 18px; background: var(--glass-shine), color-mix(in srgb, var(--base) 84%, transparent); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
+html.kb-glass .kb-qmark-time button { border-radius: 999px; }
 /* local patch (2026-11-19): touch – a double tap skips; the side that was tapped shows how far */
 .kb-dtap { position: absolute; top: 0; bottom: 0; z-index: 4; display: flex; align-items: center; justify-content: center; width: 40%; opacity: 0; pointer-events: none; background: rgba(255, 255, 255, .1); transition: opacity .3s; }
 .kb-dtap.is-left { left: 0; border-radius: 0 50% 50% 0 / 0 50% 50% 0; }

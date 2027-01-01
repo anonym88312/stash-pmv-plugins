@@ -24,8 +24,8 @@ export async function highlightTag() {
 
 // The tags picked last, newest first ({ id, name }): the tag pickers list the first 3 on top
 const RECENT = "markerTags";
-const recentTags = () => store.get(RECENT, []);
-function rememberTags(picked) {
+export const recentTags = () => store.get(RECENT, []);
+export function rememberTags(picked) {
   if (!picked.length) return;
   const rest = recentTags().filter((r) => !picked.some((p) => p.id === r.id));
   store.set(RECENT, [...picked, ...rest].slice(0, 10));
