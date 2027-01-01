@@ -426,7 +426,7 @@ export function createTrim(host, o = {}) {
     if (hEl && hEl.dataset.h === "out" && s.end == null) return;
     e.preventDefault();
     if (hEl) hEl.focus({ preventScroll: true });
-    drag = { kind, s0: s.start, e0: s.end, t0: timeAt(e.clientX), x: e.clientX, id: e.pointerId };
+    drag = { kind, s0: s.start, e0: s.end, t0: timeAt(e.clientX), x: e.clientX, last: e.clientX, id: e.pointerId };
     root.classList.add("is-drag", "is-" + kind);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -435,6 +435,8 @@ export function createTrim(host, o = {}) {
   }
   function onMove(e) {
     if (!drag || (drag.id != null && e.pointerId != null && e.pointerId !== drag.id)) return;
+    if (!(e.buttons & 1)) return onUp(e); // the release never arrived
+    drag.last = e.clientX;
     // near the edge of a zoomed bar: it scrolls along
     if (zoom > 1.001) {
       const r = scroll.getBoundingClientRect();
@@ -448,12 +450,12 @@ export function createTrim(host, o = {}) {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onUp);
-    const kind = drag.kind;
+    const { kind, last } = drag;
     drag = null;
     root.classList.remove("is-drag", "is-in", "is-out", "is-move", "is-scrub");
     tip.hidden = true;
     // the exact frame (during the drag the video only jumped to the nearest key frame)
-    look(kind === "out" ? s.end : kind === "scrub" ? timeAt(e && e.clientX != null ? e.clientX : 0) : s.start, true);
+    look(kind === "out" ? s.end : kind === "scrub" ? timeAt(e.type === "pointerup" ? e.clientX : last) : s.start, true);
     if (kind !== "scrub") emit(true);
   }
   track.addEventListener("pointerdown", onDown);

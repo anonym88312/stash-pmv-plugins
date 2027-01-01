@@ -731,6 +731,7 @@ export async function render(host, params, query = {}, route = {}) {
   // Without timeline images (or switched off, or touch hovering) only the time shows, as before.
   const PEEK_W = 200;
   tl.addEventListener("pointermove", (e) => {
+    if (scrubbing && !(e.buttons & 1)) endScrub(); // the release never arrived
     const p = posFrom(e);
     const at = p * (v.duration || dur);
     const peek = $("[data-peek]");
@@ -756,16 +757,20 @@ export async function render(host, params, query = {}, route = {}) {
   tl.addEventListener("pointerleave", () => !scrubbing && ($("[data-peek]").hidden = true));
   let scrubbing = false;
   tl.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("[data-hl]")) return; // jump mark: handles its own click
+    if (e.button !== 0 || e.target.closest("[data-hl]")) return; // jump mark: handles its own click; right button: its menu swallows the release
     scrubbing = true;
     tl.setPointerCapture(e.pointerId);
     v.currentTime = posFrom(e) * (v.duration || dur);
   });
-  tl.addEventListener("pointerup", () => watch.seeked(v.currentTime));
-  tl.addEventListener("pointerup", () => {
+  function endScrub() {
+    if (!scrubbing) return;
     scrubbing = false;
     $("[data-peek]").hidden = true;
-  });
+    watch.seeked(v.currentTime);
+  }
+  // lostpointercapture also comes when the browser cancels the drag, where pointerup doesn't
+  tl.addEventListener("pointerup", endScrub);
+  tl.addEventListener("lostpointercapture", endScrub);
 
   // ---------- Controls ----------
   function syncPlay() {

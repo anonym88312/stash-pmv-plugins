@@ -347,6 +347,7 @@ export function openOSync({ scene, onDone }) {
   });
   inner.addEventListener("pointermove", (e) => {
     if (!drag) return;
+    if (!(e.buttons & 1)) return dragEnd(e); // the release never arrived
     if (drag.mode === "head") {
       T = sec(e.clientX - inner.getBoundingClientRect().left);
       paintHead();
@@ -383,6 +384,7 @@ export function openOSync({ scene, onDone }) {
   };
   inner.addEventListener("pointerup", dragEnd);
   inner.addEventListener("pointercancel", dragEnd);
+  inner.addEventListener("lostpointercapture", dragEnd);
 
   // zoom
   $("[data-zoom]").oninput = (e) => {
