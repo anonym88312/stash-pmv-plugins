@@ -11,6 +11,7 @@ import { restrictIds, critInfo, parseCrit, critStr, critText, sortByCrit, openCr
 import { findIds, lookTokens } from "../api.js";
 import { TIERS, tierBadge } from "../versusx.js";
 import { tagPicker } from "./tagpicker.js";
+import { GENDERS, openAdvFilter, advToFilter, advStr, advCount, andInto } from "../advfilter.js";
 
 // Value = "<Stash sort field>[:ASC|DESC]" (Stash does the sorting), or "local:<field>" for text fields Stash can't sort by:
 // those are fetched once and ordered here (empty values always last)
@@ -58,14 +59,7 @@ async function localOrder(sortV, q, filter, ids) {
     })
     .map((p) => p.id);
 }
-export const GENDERS = [
-  ["FEMALE", "Female"],
-  ["MALE", "Male"],
-  ["TRANSGENDER_FEMALE", "Trans female"],
-  ["TRANSGENDER_MALE", "Trans male"],
-  ["NON_BINARY", "Non-binary"],
-  ["INTERSEX", "Intersex"],
-];
+export { GENDERS };
 const PAGE = 60;
 
 export function ageOf(birth, until) {
@@ -153,6 +147,7 @@ export async function render(main, params, query) {
         <span class="kb-seg kb-tierchips" data-tf hidden title="${t("Tier")}">${TIERS.map((x) => `<button type="button" data-tier="${x.k}" style="--tc:${x.color}">${x.k}</button>`).join("")}</span>
         <button type="button" class="kb-btn" data-tagbtn aria-expanded="false" title="${esc(t("Filter by the performers' own tags"))}">${icon("tag")}<span>${t("Tags")}</span></button>
         <button type="button" class="kb-btn" data-attrbtn aria-expanded="false" title="${esc(t("Filter by eye color, hair color, ethnicity or country"))}">${icon("sliders")}<span>${t("Looks")}</span></button>
+        <button type="button" class="kb-btn" data-advopen title="${esc(t("Any field of Stash: age, looks, counts, dates …"))}">${icon("sliders")}<span></span></button>
         <button type="button" class="kb-btn${query.fav === "1" ? " is-on" : ""}" data-favonly aria-pressed="${query.fav === "1"}">${icon("heart")}${t("Favorites")}</button>
         <button type="button" class="kb-btn" data-selmode aria-pressed="false" title="${esc(t("Tick performers to delete several at once"))}">${icon("select")}${t("Select")}</button>
         <button type="button" class="kb-btn" data-new>${icon("plus")}${t("New performer")}</button>
@@ -173,6 +168,12 @@ export async function render(main, params, query) {
   defButton($("[data-sort]"), () => "performers", () => ($("[data-sort]").value.startsWith("crit:") ? "" : $("[data-sort]").value));
   $("[data-gender]").value = query.gender || "";
   let favOnly = query.fav === "1";
+  let adv = query.adv || ""; // the advanced filter (advfilter.js)
+  const paintAdv = () => {
+    $("[data-advopen]").classList.toggle("is-on", !!adv);
+    $("[data-advopen] span").textContent = adv ? t("Advanced ({n})", { n: advCount("performer", adv) }) : t("Advanced …");
+  };
+  paintAdv();
   // Looks: what the performers themselves say about eyes, hair, ethnicity and country (the "Blue Eyes" you search for may
   // be a tag of a scene – this is the performer's own field)
   const ATTRS = [
@@ -354,7 +355,7 @@ export async function render(main, params, query) {
     for (const [fld] of ATTRS) if (looks[fld]) f[fld] = { value: looks[fld], modifier: fld === "ethnicity" ? "INCLUDES" : "EQUALS" }; // ethnicity: a performer may name several
     const g = $("[data-gender]").value;
     if (g) f.gender = { value: g, modifier: "EQUALS" };
-    return f;
+    return andInto(f, advToFilter("performer", adv));
   }
 
   async function load(reset) {
@@ -393,7 +394,7 @@ export async function render(main, params, query) {
       list = list.concat(r.performers);
       $("[data-sub]").textContent = plural(total, "performer", "performers");
       if (!list.length) {
-        const filtered = q || favOnly || $("[data-gender]").value || looksOn() || tagsOn();
+        const filtered = q || adv || favOnly || $("[data-gender]").value || looksOn() || tagsOn();
         $("[data-list]").innerHTML = filtered
           ? `<div class="kb-empty"><b>${t("No performer found")}</b><p>${t("Try another search or filter.")}</p></div>`
           : `<div class="kb-empty"><b>${t("No performers yet")}</b><p>${t("Stash can fill them in from StashDB: Tasks → Identify (or the scene tagger in classic Stash). Or add one yourself with “New performer”.")}</p></div>`;
@@ -428,6 +429,13 @@ export async function render(main, params, query) {
   $("[data-q]").addEventListener("input", debounce(reload, 250));
   $("[data-sort]").onchange = reload;
   $("[data-gender]").onchange = reload;
+  $("[data-advopen]").onclick = () =>
+    openAdvFilter("performer", adv, (rows) => {
+      adv = advStr(rows);
+      paintAdv();
+      setQuery({ adv });
+      load(true);
+    });
   $("[data-tagbtn]").onclick = () => showTags($("[data-tagpanel]").hidden);
   $("[data-tagmode]").addEventListener("click", (e) => {
     const b = e.target.closest("[data-m]");
