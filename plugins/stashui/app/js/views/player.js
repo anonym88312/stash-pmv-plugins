@@ -26,6 +26,7 @@ import { isLiveUrl, withStart, sourcesOf, startOf, freeVideo, keepReady, isReady
 import { videoGlow } from "../theme.js";
 import { nsfwKeeps } from "../display.js";
 import { mountSlots } from "../ext.js";
+import { openAudio } from "../sceneaudio.js";
 import { oData, syncOf, pointsOf, addPoint, setPoint, removePoint, ownClips, clipsFor, oPrefs, setOPrefs, createOPlayer, openOPicker, refLen } from "../oclip.js";
 import { BINS, watchRecorder, watchBins, motionBins, combine, peaks } from "../heat.js";
 
@@ -185,7 +186,7 @@ export async function render(host, params, query = {}, route = {}) {
           </div>
         </div>
       </div>
-      <aside class="kb-side" data-side>${placardHtml("scene", x)}<div class="kb-upnext kb-markers" data-markers></div><div class="kb-upnext kb-queuebox" data-queuebox></div><div class="kb-upnext" data-upnext></div><div class="kb-upnext kb-similar" data-similar></div><div class="kb-upnext kb-xinfo" data-xinfo></div></aside>
+      <aside class="kb-side" data-side>${placardHtml("scene", x)}<div class="kb-upnext kb-markers" data-markers></div><div class="kb-upnext kb-queuebox" data-queuebox></div><div class="kb-upnext" data-upnext></div><div class="kb-upnext kb-similar" data-similar></div><div class="kb-upnext" data-audiobox></div><div class="kb-upnext kb-xinfo" data-xinfo></div></aside>
     </div>`;
 
   const stage = host.querySelector(".kb-stage");
@@ -202,6 +203,8 @@ export async function render(host, params, query = {}, route = {}) {
   v.muted = prefs.muted;
   v.loop = prefs.mode === "one";
   const savePrefs = () => store.set("player", prefs);
+  // The sound saved for this scene and this device (gain, equalizer …), see sceneaudio.js
+  const audio = openAudio(x.id, v, { onPitch: () => applySlowSound() });
 
   // ---------- O moments: a chosen clip plays in a window over the picture from the moment of an O ----------
   const oplay = createOPlayer({ screen: $(".kb-screen"), video: v, scene: x });
@@ -397,7 +400,7 @@ export async function render(host, params, query = {}, route = {}) {
   function applySlowSound() {
     const slowNow = v.playbackRate < 1;
     const mode = slowSound();
-    v.preservesPitch = !(slowNow && mode === "deep");
+    v.preservesPitch = audio.keepPitch() && !(slowNow && mode === "deep");
     if (slowNow && mode === "off" && !slowMuteBy) {
       slowMuteBy = { was: v.muted };
       v.muted = true;
@@ -1184,8 +1187,9 @@ export async function render(host, params, query = {}, route = {}) {
 
   // Sections in the info bar (queue, up next, similar): open by default, each one can be folded away
   // and stays that way
-  const secHtml = (key, title, body) =>
-    `<details class="kb-upsec" data-sec="${key}"${(prefs.closed || {})[key] ? "" : " open"}><summary><h3>${title}</h3></summary>${body}</details>`;
+  // (folded = until you open it the first time)
+  const secHtml = (key, title, body, folded = false) =>
+    `<details class="kb-upsec" data-sec="${key}"${((prefs.closed || {})[key] ?? folded) ? "" : " open"}><summary><h3>${title}</h3></summary>${body}</details>`;
   const thumbImg = (src) => (src ? `<img alt="" loading="lazy" src="${esc(src)}">` : "");
 
   // The queue: every entry, the current one marked; click plays from there, × removes it
@@ -1531,13 +1535,32 @@ export async function render(host, params, query = {}, route = {}) {
     infoSlots = mountSlots("scene.info", side.querySelector("[data-xinfo]"), slotCtx(), { wrap: true, reload: () => plc && plc.refresh && plc.refresh() });
   }
   mountInfo();
+  // Sound: the panel is only built (and only asks for the file) once the section is open
+  let audioOff = null;
+  let audioOffLeft = false; // (the player is gone: a panel that was still loading must not open)
+  function mountAudio() {
+    if (audioOff) audioOff();
+    audioOff = null;
+    const box = $("[data-audiobox]");
+    box.innerHTML = secHtml("audio", t("Sound"), "<div data-audiopanel></div>", true);
+    const sec = box.querySelector("details");
+    const fill = async () => {
+      if (!sec.open || audioOff) return;
+      const { mountAudioPanel } = await import("./audiopanel.js");
+      if (sec.isConnected && sec.open && !audioOff && !audioOffLeft) audioOff = mountAudioPanel(sec.querySelector("[data-audiopanel]"), audio);
+    };
+    sec.addEventListener("toggle", fill);
+    fill();
+  }
+  mountAudio();
   // Buttons of extension plugins in the control bar (slot player.controls) – the player is built again for every scene, so they are too
   const ctrlSlots = mountSlots("player.controls", stage.querySelector("[data-xctrl]"), slotCtx());
   const plc = bindPlacard(side, "scene", () => x, {
     refresh: async () => {
       x = await getScene(x.id);
-      side.innerHTML = placardHtml("scene", x) + '<div class="kb-upnext kb-markers" data-markers></div><div class="kb-upnext kb-queuebox" data-queuebox></div><div class="kb-upnext" data-upnext></div><div class="kb-upnext kb-similar" data-similar></div><div class="kb-upnext kb-xinfo" data-xinfo></div>';
+      side.innerHTML = placardHtml("scene", x) + '<div class="kb-upnext kb-markers" data-markers></div><div class="kb-upnext kb-queuebox" data-queuebox></div><div class="kb-upnext" data-upnext></div><div class="kb-upnext kb-similar" data-similar></div><div class="kb-upnext" data-audiobox></div><div class="kb-upnext kb-xinfo" data-xinfo></div>';
       mountInfo();
+      mountAudio();
       menuSlots && menuSlots.set({ item: x });
       ctrlSlots.set({ item: x, scene: x });
       paintMarkers();
@@ -2211,6 +2234,8 @@ export async function render(host, params, query = {}, route = {}) {
     if (infoSlots) infoSlots.destroy();
     if (menuSlots) menuSlots.destroy();
     ctrlSlots.destroy();
+    audioOffLeft = true;
+    if (audioOff) audioOff();
     document.removeEventListener("keydown", onKey);
     clearInterval(loopT);
     window.removeEventListener("stash:queue-changed", onQueue);
@@ -2226,7 +2251,7 @@ export async function render(host, params, query = {}, route = {}) {
     };
     if (mini) {
       effectsOff();
-      startMini({ video: v, id: x.id, title: x.title || f.basename || "", onLeave: () => flushActivity(true) });
+      startMini({ video: v, id: x.id, title: x.title || f.basename || "", onLeave: () => (flushActivity(true), audio.dispose()) });
     } else {
       left = true;
       if (drawn) drawn.now();
@@ -2239,6 +2264,7 @@ export async function render(host, params, query = {}, route = {}) {
           v.remote.removeEventListener("connect", onCast);
           v.remote.removeEventListener("disconnect", onCastOff);
         }
+        audio.dispose();
         freeVideo(v);
       };
       later ? later(free) : free();
