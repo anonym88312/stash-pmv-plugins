@@ -2,7 +2,7 @@
 // folders, random) and your own ("scenes tagged X, most watched first"). "Customize" switches to an
 // edit mode: show/hide, drag or move up/down, add, edit and delete own sections. Kept in this browser.
 
-import { esc, icon, fmtNum, store, seed, errorToast, folderMode, openDrawer, confirmDialog } from "../ui.js";
+import { esc, icon, fmtNum, store, previewVolume, seed, errorToast, folderMode, openDrawer, confirmDialog } from "../ui.js";
 import { t } from "../i18n.js";
 import { stats, findItems, findPerformers, loadFolders } from "../api.js";
 import { toPiece, Hang } from "../pieces.js";
@@ -183,7 +183,7 @@ export async function render(main) {
         <h1 class="kb-h1">${greeting()}</h1>
         <div class="kb-figures" data-figures></div>
       </div>
-      <div class="kb-head-tools"><button type="button" class="kb-btn is-ghost" data-mute title="${t("Sound in hover previews")}"></button><button type="button" class="kb-btn is-ghost" data-customize>${icon("edit")}<span>${t("Customize")}</span></button></div>
+      <div class="kb-head-tools"><button type="button" class="kb-btn is-ghost" data-mute title="${t("Sound in hover previews")}"></button><label class="kb-range" title="${t("Preview volume")}"><input type="range" min="0" max="1" step="0.05" data-vol value="${previewVolume()}" aria-label="${t("Preview volume")}"></label><button type="button" class="kb-btn is-ghost" data-customize>${icon("edit")}<span>${t("Customize")}</span></button></div>
     </header>
     <div data-sections></div>`;
   const $ = (s) => main.querySelector(s);
@@ -195,6 +195,11 @@ export async function render(main) {
     $("[data-mute]").setAttribute("aria-pressed", !on);
   };
   paintMute();
+  $("[data-vol]").oninput = (e) => {
+    store.set("previewVolume", Number(e.target.value));
+    if (Number(e.target.value) > 0) store.set("previewSound", true); // (moving the slider means "I want to hear it")
+    paintMute();
+  };
   $("[data-mute]").onclick = () => {
     store.set("previewSound", !store.get("previewSound", true));
     paintMute();

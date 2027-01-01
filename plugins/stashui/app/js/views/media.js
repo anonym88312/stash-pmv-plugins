@@ -1,7 +1,7 @@
 // Shared browsing building block: toolbar, filters, tabs (scenes/images/galleries),
 // salon hanging, multi-select with actions. State lives in the URL.
 
-import { esc, icon, store, debounce, seed, errorToast, toast, plural, fmtNum, confirmDialog, promptDialog, starsHtml, ratingFilterSteps } from "../ui.js";
+import { esc, icon, store, previewVolume, debounce, seed, errorToast, toast, plural, fmtNum, confirmDialog, promptDialog, starsHtml, ratingFilterSteps } from "../ui.js";
 import { filterOf, QUERY_KEYS, loadPlaylists, savePlaylists, labelsFor, linkOf } from "../playlists.js";
 import { t } from "../i18n.js";
 import { generatePreviews } from "../genprev.js";
@@ -124,6 +124,7 @@ export function mediaBrowser(host, opts) {
         ${kinds.includes("scene") ? `<button type="button" class="kb-btn is-ghost" data-auto title="${t("All previews in view play by themselves, like the wall of classic Stash")}"></button>` : ""}
         ${kinds.includes("scene") ? `<select class="kb-field kb-wallplay" data-wallplay hidden title="${esc(t("How many wall previews play at once. Fewer is smoother on a phone; kept for this browser"))}" aria-label="${esc(t("Previews playing at once"))}">${WALL_PLAY_STEPS.map((n) => `<option value="${n}">${n} ${t("playing")}</option>`).join("")}</select>` : ""}
         ${kinds.includes("scene") ? `<button type="button" class="kb-btn is-ghost" data-mute title="${t("Sound in hover previews")}"></button>` : ""}
+        ${kinds.includes("scene") ? `<label class="kb-range" title="${t("Preview volume")}"><input type="range" min="0" max="1" step="0.05" data-vol value="${previewVolume()}" aria-label="${t("Preview volume")}"></label>` : ""}
         <label class="kb-range" title="${t("Thumbnail size")}">${icon("image")}<input type="range" min="130" max="480" step="10" data-rowh value="${rowH()}" aria-label="${t("Size")}"></label>
         ${opts.playlist ? `<select class="kb-field kb-plpick" data-plpick hidden title="${t("Your saved filters – the playlists made from this list")}" aria-label="${t("Saved filters")}"></select>` : ""}
         ${opts.playlist ? `<button class="kb-btn" data-plsave title="${t("Keep these filters as a playlist – it always shows what matches them now")}">${icon("queue")}<span>${opts.query.pl ? t("Save playlist") : t("Save as playlist")}</span></button>` : ""}
@@ -241,6 +242,7 @@ export function mediaBrowser(host, opts) {
     b.innerHTML = `${icon(on ? "volume" : "mute")}<span>${on ? t("Sound on") : t("Muted")}</span>`;
     b.setAttribute("aria-pressed", !on);
     b.hidden = kind !== "scene" && !mixed(); // (the Both tab has previews too)
+    $("[data-vol]").parentElement.hidden = b.hidden;
   };
 
   const paintAuto = () => {
@@ -897,6 +899,11 @@ export function mediaBrowser(host, opts) {
     if (e.target.matches("[data-rowh]")) {
       store.set("rowHeight", Number(e.target.value));
       hang && hang.setRowHeight(Number(e.target.value));
+    }
+    if (e.target.matches("[data-vol]")) {
+      store.set("previewVolume", Number(e.target.value));
+      if (Number(e.target.value) > 0) store.set("previewSound", true); // (moving the slider means "I want to hear it")
+      paintMute();
     }
   });
   const qInput = $("[data-q]");

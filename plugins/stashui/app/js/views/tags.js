@@ -1,7 +1,7 @@
 // All tags as an index, with item counts.
 
 import { getDef, defButton } from "../defsort.js";
-import { esc, icon, debounce, errorToast, plural, promptDialog, store } from "../ui.js";
+import { esc, icon, debounce, errorToast, plural, promptDialog, store, previewVolume } from "../ui.js";
 import { t } from "../i18n.js";
 import { findTags, createTag, gql } from "../api.js";
 import { previewsOn } from "../display.js";
@@ -25,11 +25,16 @@ export async function render(main, params, query) {
         </select>
         <span class="kb-seg" data-viewseg title="${esc(t("How tags are shown"))}"><button type="button" data-view="list">${t("List")}</button><button type="button" data-view="cards">${t("Cards")}</button></span>
         <label class="kb-range" data-sizewrap hidden title="${t("Thumbnail size")}">${icon("image")}<input type="range" min="130" max="480" step="10" data-size value="${store.get("tagCardSize", 220)}" aria-label="${t("Size")}"></label>
+        <label class="kb-range" title="${t("Preview volume")}"><input type="range" min="0" max="1" step="0.05" data-vol value="${previewVolume()}" aria-label="${t("Preview volume")}"></label>
         <button class="kb-btn" data-new>${icon("plus")}${t("New tag")}</button>
       </div>
     </header>
     <div class="kb-taglist" data-list><div class="kb-loading">${t("Loading …")}</div></div>`;
   const $ = (s) => main.querySelector(s);
+  $("[data-vol]").oninput = (e) => {
+    store.set("previewVolume", Number(e.target.value));
+    if (Number(e.target.value) > 0) store.set("previewSound", true);
+  };
   $("[data-sort]").value = query.sort || getDef("tags") || "name";
   defButton($("[data-sort]"), () => "tags", () => $("[data-sort]").value);
 
@@ -147,6 +152,7 @@ export async function render(main, params, query) {
         el = document.createElement("video");
         el.className = "kb-tagcard-hover";
         el.muted = !store.get("previewSound", true);
+        el.volume = previewVolume();
         el.loop = el.playsInline = true;
         el.src = m.stream;
         el.addEventListener("playing", () => c.classList.add("is-previewing"), { once: true });

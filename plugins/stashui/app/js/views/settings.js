@@ -6,7 +6,7 @@ import { applyDisplay } from "../display.js";
 import { cardInfo } from "../pieces.js";
 import { perfInfo } from "../display.js";
 import { forgetLarge } from "../scale.js";
-import { esc, icon, toast, errorToast, store, folderMode, ratingSystem, setRatingSystem } from "../ui.js";
+import { esc, icon, toast, errorToast, store, folderMode, ratingSystem, setRatingSystem, previewVolume } from "../ui.js";
 import { t, LANGS, chosen, choose } from "../i18n.js";
 import { oPrefs, setOPrefs } from "../oclip.js";
 import { gql, setPluginConfig, pluginConfig } from "../api.js";
@@ -119,6 +119,7 @@ const RATE_NOW = () => {
   return r.type === "decimal" ? "decimal:" : "stars:" + ({ 0.5: "half", 0.25: "quarter", 0.1: "tenth" }[r.step] || "full");
 };
 const FN = {
+  previewvol: { get: previewVolume, set: (v) => store.set("previewVolume", Number(v)) },
   lang: { get: () => chosen(), set: (v) => (choose(v), location.reload()) },
   ratesys: {
     get: RATE_NOW,
@@ -411,7 +412,7 @@ async function renderSection(body, sec, rerender) {
     const el = e.target.closest("[data-i]");
     if (el && el.type === "range") {
       const it = itemOf(el);
-      if (it.src.t === "local") setValue(it, Number(el.value));
+      if (it.src.t === "local" || it.id === "previewVolume") setValue(it, Number(el.value));
     } else if (e.target.closest("[data-typed]")) dirty();
   });
   form.addEventListener("click", (e) => {

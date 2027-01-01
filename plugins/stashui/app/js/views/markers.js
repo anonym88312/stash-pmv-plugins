@@ -1,7 +1,7 @@
 // Markers: every moment you marked in your scenes, as a grid – search, filter by tag, sort; a click opens the scene
 // at that moment, and on hover a short preview plays.
 
-import { esc, icon, debounce, errorToast, plural, fmtDuration, store } from "../ui.js";
+import { esc, icon, debounce, errorToast, plural, fmtDuration, store, previewVolume } from "../ui.js";
 import { t } from "../i18n.js";
 import { gql, routeSignal } from "../api.js";
 import { setQuery } from "../main.js";
@@ -39,6 +39,7 @@ export async function render(main, params, query) {
       <span class="kb-spacer"></span>
       <button type="button" class="kb-btn is-ghost" data-pvon title="${t("Hover previews on or off")}"></button>
       <button type="button" class="kb-btn is-ghost" data-mute title="${t("Sound in hover previews")}"></button>
+      <label class="kb-range" title="${t("Preview volume")}"><input type="range" min="0" max="1" step="0.05" data-vol value="${previewVolume()}" aria-label="${t("Preview volume")}"></label>
       <button type="button" class="kb-btn is-ghost" data-orig title="${t("Hover previews are cut from the original video instead of Stash's small generated previews: sharp, but they load slower")}"></button>
       <label class="kb-range" title="${t("Thumbnail size")}">${icon("image")}<input type="range" min="110" max="420" step="10" data-size value="${store.get(SIZE, 200)}" aria-label="${t("Size")}"></label>
       <button type="button" class="kb-btn" data-genprev title="${t("Makes the video previews and pictures of all markers that don't have them yet (see Tasks)")}">${t("Generate missing previews")}</button>
@@ -61,6 +62,7 @@ export async function render(main, params, query) {
     $("[data-mute]").innerHTML = `${icon(snd ? "volume" : "mute")}<span>${snd ? t("Sound on") : t("Muted")}</span>`;
     $("[data-mute]").setAttribute("aria-pressed", !snd);
     $("[data-mute]").hidden = !on;
+    $("[data-vol]").parentElement.hidden = !on;
     const orig = store.get("markerOrig", false);
     $("[data-orig]").innerHTML = `${icon("image")}<span>${orig ? t("Original quality") : t("Generated previews")}</span>`;
     $("[data-orig]").setAttribute("aria-pressed", orig);
@@ -148,6 +150,11 @@ export async function render(main, params, query) {
     stopPrev();
     paintBar();
   };
+  $("[data-vol]").oninput = (e) => {
+    store.set("previewVolume", Number(e.target.value));
+    if (Number(e.target.value) > 0) store.set("previewSound", true);
+    paintBar();
+  };
   $("[data-mute]").onclick = () => {
     store.set("previewSound", !store.get("previewSound", true));
     paintBar();
@@ -209,7 +216,7 @@ export async function render(main, params, query) {
       });
     } else v.src = c.dataset.prev;
     v.muted = !store.get("previewSound", true) || store.get("player", {}).muted === true; // (the same switch as on the other pages)
-    v.volume = store.get("player", {}).volume ?? 0.8;
+    v.volume = previewVolume();
     if (!useOrig) v.loop = true;
     v.autoplay = true;
     v.playsInline = true;

@@ -5,7 +5,7 @@
 // The standings are kept in Stash (Stash UI's plugin settings), so they're the same in every browser;
 // star ratings only change with "Turn into star ratings" (and it asks first).
 
-import { esc, icon, toast, errorToast, store, confirmDialog, fmtDuration, fmtRes, starsHtml, plural } from "../ui.js";
+import { esc, icon, toast, errorToast, store, previewVolume, confirmDialog, fmtDuration, fmtRes, starsHtml, plural } from "../ui.js";
 import { t } from "../i18n.js";
 import { gql, pluginConfig, setPluginConfig, routeSignal, existingIds, isGone } from "../api.js";
 import { tagPicker } from "./tagpicker.js";
@@ -736,7 +736,7 @@ export function render(main, params = {}) {
     const allowed = store.get("previewSound", true) && !p.muted;
     arena.querySelectorAll("[data-side] video").forEach((v) => {
       const on = !!card && card.contains(v) && allowed;
-      v.volume = p.volume == null ? 0.8 : p.volume;
+      v.volume = previewVolume();
       if (v.muted === !on) return;
       v.muted = !on;
       if (on)

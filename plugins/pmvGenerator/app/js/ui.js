@@ -200,6 +200,9 @@ export const store = {
   },
 };
 
+// Hover previews have their own volume (0 … 1); until it is set, they use the player's
+export const previewVolume = () => store.get("previewVolume", store.get("player", {}).volume ?? 0.8);
+
 // A small popup menu under an element: items = [{ label, detail, run }] – a click runs the item and closes the menu,
 // Esc or a click elsewhere closes it too. Returns close(). (Also offered to extension modules as stashui.ui.menu.)
 export function menu(anchor, items, opts = {}) {

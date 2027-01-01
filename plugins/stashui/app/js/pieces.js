@@ -1,6 +1,6 @@
 // Common model for scenes, images and galleries ("pieces") and the salon hanging.
 
-import { esc, icon, fmtDuration, fmtRes, fmtDate, fmtBytes, invNo, plural, store, menu, errorToast, inlineSvg, ratingText } from "./ui.js";
+import { esc, icon, fmtDuration, fmtRes, fmtDate, fmtBytes, invNo, plural, store, previewVolume, menu, errorToast, inlineSvg, ratingText } from "./ui.js";
 import { t, locale } from "./i18n.js";
 import { tierNow } from "./tiers.js";
 import { tierBadge } from "./versusx.js";
@@ -755,9 +755,8 @@ export class Hang {
       return;
     }
     const v = document.createElement("video");
-    const vol = store.get("player", {}).volume;
     v.muted = !store.get("previewSound", true) || store.get("player", {}).muted === true;
-    v.volume = vol == null ? 0.8 : vol;
+    v.volume = previewVolume();
     v.loop = true;
     v.playsInline = true;
     v.preload = "auto";
@@ -857,6 +856,7 @@ export class Hang {
     if (this.previewNode !== n) n.classList.remove("is-previewing");
   }
   autoSound(n, on) {
+    if (n._auto) n._auto.volume = previewVolume(); // (else the browser plays it at full volume)
     if (n._auto) n._auto.muted = !on || !store.get("previewSound", true) || store.get("player", {}).muted === true;
   }
   autoStop() {
