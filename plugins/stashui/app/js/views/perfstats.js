@@ -4,6 +4,7 @@
 // the window for a scene the library lacks, lazy cover pictures.
 
 import { esc, icon, fmtNum, fmtBytes, fmtDuration, fmtDate, ratingText, mountOverlay } from "../ui.js";
+import { inPane } from "../pane.js";
 import { t } from "../i18n.js";
 import { gql } from "../api.js";
 import { runBackend } from "../interactive.js";
@@ -209,7 +210,7 @@ function holdBack(onBack, data, adopt) {
     // closed here: take the entry off (unless something else is on top by now)
     release() {
       window.removeEventListener("popstate", onPop);
-      if (held && mine()) history.back();
+      if (held && mine() && !inPane) history.back(); // (split view: the history is shared by all panes)
       held = false;
     },
     // a page opens on top: the entry stays for the way back

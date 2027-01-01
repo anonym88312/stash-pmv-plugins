@@ -8,6 +8,7 @@ import { getScene, findItems, saveActivity, addPlay, gql, pluginConfig, setPlugi
 import { toPiece } from "../pieces.js";
 import { app, go, closeOverlay, setQueueCount } from "../main.js";
 import { startMini, stopMini } from "../mini.js";
+import { inPane, firstPane, paneSound, setPaneSound, openInSplit } from "../pane.js";
 import { placardHtml, bindPlacard } from "./placard.js";
 import { similarScenes } from "../similar.js";
 import { bestMarkers, bestMarkersNow } from "../standings.js";
@@ -133,6 +134,7 @@ export async function render(host, params, query = {}, route = {}) {
   const setShape = (w, h) => w && h && host.querySelector(".kb-stage") && host.querySelector(".kb-stage").style.setProperty("--ar", (w / h).toFixed(4));
   const prefs = Object.assign({ volume: 0.8, muted: false, auto: true, random: false, loop: false, panel: true, heat: true }, store.get("player", {}));
   // How it goes on – one button that cycles (was: three switches Random / Endless / Loop)
+  if (inPane) prefs.panel = !!window.kbPanePanel; // the info bar starts closed in a pane
   if (!prefs.mode) prefs.mode = prefs.loop ? "one" : prefs.random ? "shuffle" : prefs.auto === false ? "stop" : "order";
   const ctx = app.context || {};
   const inQueue = !!ctx.queue;
@@ -148,6 +150,7 @@ export async function render(host, params, query = {}, route = {}) {
         <div class="kb-topbar">
           <button class="kb-btn is-icon is-ghost" data-close aria-label="${t("Close (Esc)")}" title="${t("Close (Esc)")}">${icon("back")}</button>
           <span class="kb-topbar-title">${tierBadge(tierNow("scene", x.id))}${esc(x.title || f.basename || "")}</span>
+          <button class="kb-btn is-icon is-ghost kb-splitbtn" data-split aria-label="${t("Split view")}" title="${t("Split view")}">${icon("split")}</button>
           <button class="kb-btn is-icon is-ghost" data-panel aria-label="${t("Details on/off (I)")}" title="${t("Details on/off (I)")}">${icon("info")}</button>
         </div>
         <div class="kb-controls">
@@ -199,9 +202,15 @@ export async function render(host, params, query = {}, route = {}) {
   let shown = !stepping; // false: still behind the scene before – silent, and nothing of it counts yet
   let left = false; // true: the next one is coming, this one only holds the picture until then
   v.volume = shown ? prefs.volume : 0;
-  v.muted = prefs.muted;
+  v.muted = inPane ? !paneSound() : prefs.muted;
   v.loop = prefs.mode === "one";
-  const savePrefs = () => store.set("player", prefs);
+  const savePrefs = () => {
+    if (!inPane) return store.set("player", prefs);
+    // muted and info bar are this pane's own, the normal player keeps its settings
+    window.kbPanePanel = prefs.panel;
+    const kept = store.get("player", {});
+    store.set("player", Object.assign({}, prefs, { muted: kept.muted, panel: kept.panel }));
+  };
 
   // ---------- O moments: a chosen clip plays in a window over the picture from the moment of an O ----------
   const oplay = createOPlayer({ screen: $(".kb-screen"), video: v, scene: x });
@@ -779,6 +788,7 @@ export async function render(host, params, query = {}, route = {}) {
     $("[data-vol]").value = v.muted ? 0 : v.volume;
   }
   syncVol();
+  if (inPane) v.addEventListener("volumechange", syncVol); // (the pane's speaker button)
   syncPlay();
   const toggle = () => (v.paused ? v.play().catch(() => {}) : v.pause());
 
@@ -943,6 +953,7 @@ export async function render(host, params, query = {}, route = {}) {
     wake(); // a click counts as activity: the bar stays and the countdown starts over
     if (Date.now() - swiped < 400 && (el === v || el.classList.contains("kb-screen"))) return;
     if (el.closest("[data-close]")) return closeOverlay();
+    if (el.closest("[data-split]")) return openInSplit(`scene/${x.id}?t=${Math.floor(v.currentTime)}`, "scenes", true);
     if (el.closest("[data-play]") || el.closest("[data-bigplay]")) return toggle();
     if (el === v) return lastPointer === "mouse" || dtapMode() === "off" ? (woke ? undefined : toggle()) : tapPicture(e, woke);
     if (el.closest(".kb-vr")) return woke || vr.dragged() ? undefined : toggle(); // a drag looks around, a click pauses
@@ -966,6 +977,7 @@ export async function render(host, params, query = {}, route = {}) {
     }
     if (el.closest("[data-mute]")) {
       v.muted = !v.muted;
+      setPaneSound(!v.muted);
       prefs.muted = v.muted;
       savePrefs();
       return syncVol();
@@ -1022,6 +1034,7 @@ export async function render(host, params, query = {}, route = {}) {
   $("[data-vol]").addEventListener("input", (e) => {
     v.volume = Number(e.target.value);
     v.muted = v.volume === 0;
+    setPaneSound(!v.muted);
     prefs.volume = v.volume;
     prefs.muted = v.muted;
     savePrefs();
@@ -1852,7 +1865,7 @@ export async function render(host, params, query = {}, route = {}) {
   let handy = null;
   const startHandy = () => {
     if (handy) handy.stop();
-    handy = x.interactive && x.paths.funscript ? attachHandy(v, x, {
+    handy = x.interactive && x.paths.funscript && (!inPane || firstPane()) ? attachHandy(v, x, {
       onState: (h) => (paintHandy(h), paintHandyPanel()),
       loop: () => prefs.mode === "one",
       getVariant: async () => {
@@ -2130,6 +2143,7 @@ export async function render(host, params, query = {}, route = {}) {
       const dir = (e.deltaY < 0 ? 1 : -1) * (store.get("player", {}).wheelRev ? -1 : 1);
       if ((how === "volume") !== e.shiftKey) {
         v.muted = false;
+        setPaneSound(true);
         v.volume = Math.max(0, Math.min(1, Math.round((v.volume + dir * 0.05) * 100) / 100));
         prefs.volume = v.volume;
         syncVol();
@@ -2158,7 +2172,7 @@ export async function render(host, params, query = {}, route = {}) {
     else if (k === "home") seekTo(0, "↺ 0:00");
     else if (k === "arrowup") (v.volume = Math.min(1, v.volume + 0.05)), (prefs.volume = v.volume), syncVol();
     else if (k === "arrowdown") (v.volume = Math.max(0, v.volume - 0.05)), (prefs.volume = v.volume), syncVol();
-    else if (k === "m") (v.muted = !v.muted), syncVol();
+    else if (k === "m") (v.muted = !v.muted), setPaneSound(!v.muted), syncVol();
     else if (k === "f") fullscreen();
     else if (k === "x") toMini();
     else if (k === "b") addMarker();

@@ -1,6 +1,7 @@
 // Common model for scenes, images and galleries ("pieces") and the salon hanging.
 
 import { esc, icon, fmtDuration, fmtRes, fmtDate, fmtBytes, invNo, plural, store, menu, errorToast, inlineSvg, ratingText } from "./ui.js";
+import { openInSplit } from "./pane.js";
 import { t, locale } from "./i18n.js";
 import { tierNow } from "./tiers.js";
 import { tierBadge } from "./versusx.js";
@@ -169,6 +170,7 @@ function pieceHtml(p) {
     (p.crit ? `<span class="kb-critbars" aria-hidden="true">${p.crit.slice(0, 6).map((c) => `<i style="--v:${c.score * 20}%" title="${esc(c.name)}: ${c.score} / 5"></i>`).join("")}</span>` : "") +
     studioBadge(p) +
     `<span class="kb-pick" role="checkbox" aria-checked="false" aria-label="${t("Select")}">${icon("check")}</span>` +
+    (p.kind === "scene" || p.kind === "image" ? `<span class="kb-splitcard" data-splitcard role="button" title="${esc(t("Open in split view"))}" aria-label="${esc(t("Open in split view"))}">${icon("split")}</span>` : "") +
     (p.kind === "gallery" ? `<span class="kb-gplay" data-gplay role="button" tabindex="0" title="${esc(t("Start the slideshow"))}" aria-label="${esc(t("Start the slideshow"))}">${icon("slides")}</span>` : "") +
     `<span class="kb-placard"><b>${esc(p.title)}</b><small>${esc(p.meta)}</small></span>` +
     `</${tag}>`
@@ -616,6 +618,11 @@ export class Hang {
       if (e.target.closest("[data-gplay]")) {
         e.preventDefault();
         location.hash = "#/gallery/" + key.split(":")[1] + "?play=1";
+        return;
+      }
+      if (e.target.closest("[data-splitcard]")) {
+        e.preventDefault();
+        openInSplit(key.replace(":", "/"), location.hash.replace(/^#\/?/, ""));
         return;
       }
       if (e.target.closest(".kb-pick") || this.selected.size || e.shiftKey || e.ctrlKey || e.metaKey) {

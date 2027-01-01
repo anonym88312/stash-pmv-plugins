@@ -15,7 +15,8 @@ export const PREVIEW_MODES = ["on", "off", "poster"]; // always · never · not 
 export function applyDisplay() {
   const r = document.documentElement;
   import("./fx.js").then((m) => m.applyFx());
-  const rail = RAIL_MODES.includes(store.get("railMode", "full")) ? store.get("railMode", "full") : "full";
+  let rail = RAIL_MODES.includes(store.get("railMode", "full")) ? store.get("railMode", "full") : "full";
+  if (rail === "full" && r.classList.contains("kb-pane")) rail = "mini"; // room is short in a pane of split view
   r.dataset.rail = rail;
   r.style.setProperty("--rail", (rail === "mini" ? 64 : rail === "hidden" ? 0 : clamp(store.get("railWidth", 236), 180, 360)) + "px");
   r.style.setProperty("--studio-h", (STUDIO_SIZES[store.get("studioSize", "m")] || 26) + "px");

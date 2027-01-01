@@ -9,6 +9,7 @@ import { applyTheme, initAmbient } from "./theme.js";
 import { LATEST } from "./changelog.js";
 import { visibleRail, navIcon } from "./railcfg.js";
 import { lockAll, roomHidden, normPath } from "./hidden.js";
+import { inPane } from "./pane.js";
 
 applyTheme(); // chosen colors before anything is drawn
 initAmbient();
@@ -67,6 +68,7 @@ const ROUTES = [
   { re: /^performer-tagger$/, view: "perftagger" },
   { re: /^queue$/, view: "queue" },
   { re: /^tasks$/, view: "tasks" },
+  { re: /^split$/, view: "split" },
   { re: /^settings$/, view: "settings" },
   { re: /^settings\/([^/?]+)$/, view: "settings", keys: ["section"] },
   { re: /^plugins$/, view: "plugins" },
@@ -126,9 +128,18 @@ export function setQuery(patch) {
 
 // Close an overlay: go back if it was opened over a page, otherwise to the home page
 export function closeOverlay() {
-  if (app.overlay && app.overlay.pushed) history.back();
+  // (in split view the panes share the browser's history: going back could step a different pane)
+  if (app.overlay && app.overlay.pushed && !inPane) history.back();
   else go(app.base ? app.base.hash.replace(/^#\/?/, "") : "", true);
 }
+
+// Called by split view before a pane's frame is taken away
+if (inPane)
+  window.kbLeave = () => {
+    if (app.overlay && app.overlay.cleanup) app.overlay.cleanup();
+    if (app.overlay) app.overlay.cleanup = null;
+    document.querySelectorAll("video, audio").forEach((m) => m.pause());
+  };
 
 const loaders = {
   home: () => import("./views/home.js"),
@@ -160,6 +171,7 @@ const loaders = {
   queue: () => import("./views/queue.js"),
   tasks: () => import("./views/tasks.js"),
   settings: () => import("./views/settings.js"),
+  split: () => import("./views/split.js"),
   plugins: () => import("./views/plugins.js"),
   phone: () => import("./views/phone.js"),
   sharing: () => import("./views/sharing.js"),
@@ -196,6 +208,7 @@ async function route() {
     if (seq !== routeSeq) return;
     r = parseHash();
   }
+  if (inPane && r.view === "split") return go("", true); // no split view inside split view
   closeWindows(); // drawers and dialogs of the page / scene you leave go with it
   window.dispatchEvent(new CustomEvent("stash:route", { detail: { path: r.path, view: r.view, params: r.params, query: r.query } }));
   const main = document.getElementById("main");
@@ -203,7 +216,8 @@ async function route() {
 
   if (r.overlay) {
     // Keep the base page; if it's missing (direct call), put the home page underneath
-    if (!app.base) {
+    // (a scene never opens over split view: leaving it for one closes the panes)
+    if (!app.base || /^#\/split\b/.test(app.base.hash)) {
       await mountBase({ view: "home", params: {}, query: {}, path: "" }, main, seq);
       app.base.hash = "#/";
       app.base.direct = true; // closing leads to the home page instead of out of the app
@@ -817,7 +831,7 @@ setHost({
 
 async function init() {
   // a browser that has forgotten its settings gets them back from Stash first (then the page starts again)
-  if (await import("./autobackup.js").then((m) => m.restoreIfFresh()).catch(() => false)) return;
+  if (!inPane && await import("./autobackup.js").then((m) => m.restoreIfFresh()).catch(() => false)) return;
   import("./display.js").then((m) => m.applyDisplay()); // menu width, studio logo, NSFW blur … (Settings → This interface)
   // Language first: "auto" follows the interface language set in Stash
   let stashLang = "";
@@ -859,6 +873,7 @@ async function init() {
   }, 0));
   route();
   import("./jobs.js").then((m) => m.watchJobs()).catch(() => {});
+  if (inPane) return; // the page around the panes does the rest
   import("./autobackup.js").then((m) => m.startAutoBackup()).catch(() => {}); // the settings of this browser are copied to Stash
   import("./usage.js").then((m) => m.startUsage()).catch(() => {}); // time spent in Stash UI (Statistics)
   setTimeout(() => import("./shareconn.js").then((m) => m.startBadge()).catch(() => {}), 4000);

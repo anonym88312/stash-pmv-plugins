@@ -29,6 +29,7 @@ const PAGES = {
   "stats": { url: UI + "stats", see: "#main > *" },
   "duplicates": { url: UI + "duplicates", see: "#main > *" },
   "queue": { url: UI + "queue", see: "#main > *" },
+  "split": { url: UI + "split", see: "iframe" },
   "tasks": { url: UI + "tasks", see: "#main > *" },
   "settings": { url: UI + "settings", see: "#main > *" },
   "plugins": { url: UI + "plugins", see: "#main > *" },

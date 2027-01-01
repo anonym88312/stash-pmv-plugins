@@ -67,6 +67,7 @@ export async function gql(query, variables, opts) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
     signal: opts && opts.signal,
+    keepalive: !!(opts && opts.keepalive),
   });
   if (!res.ok) throw new Error(t("Stash answers with {status}", { status: res.status }));
   const json = await res.json();
@@ -549,7 +550,7 @@ export async function removeO(kind, id) {
 
 // resumeTime null: only the play time counts, Stash's resume point stays as it is
 export async function saveActivity(id, resumeTime, playDuration) {
-  await gql(`mutation($id: ID!, $r: Float, $p: Float) { sceneSaveActivity(id: $id, resume_time: $r, playDuration: $p) }`, { id, r: resumeTime, p: playDuration });
+  await gql(`mutation($id: ID!, $r: Float, $p: Float) { sceneSaveActivity(id: $id, resume_time: $r, playDuration: $p) }`, { id, r: resumeTime, p: playDuration }, { keepalive: true }); // (also when the page or pane closes)
 }
 export async function addPlay(id) {
   await gql(`mutation($id: ID!) { sceneAddPlay(id: $id) { count } }`, { id });
